@@ -1781,6 +1781,55 @@ private slots:
         QCOMPARE(area->property("cursorPosition").toInt(), 8);
     }
 
+    void shrinkingWindowKeepsCaretInView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(200, '\n'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *area = plain.item("editorView")->property("area").value<QObject *>();
+        QObject *flick = plain.item("editorFlick");
+        area->setProperty("cursorPosition", 150);
+        auto caretInView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal top = flick->property("contentY").toReal();
+            return cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal();
+        };
+        QTRY_VERIFY(caretInView());
+        plain.window->setHeight(320);
+        QTRY_VERIFY(flick->property("height").toReal() <= 320);
+        QTRY_VERIFY(caretInView());
+        QCOMPARE(area->property("cursorPosition").toInt(), 150);
+
+        plain.window->setHeight(720);
+        QTRY_VERIFY(flick->property("height").toReal() > 320);
+        flick->setProperty("contentY", 0);
+        QVERIFY(!caretInView());
+        plain.window->setHeight(320);
+        QTRY_VERIFY(flick->property("height").toReal() <= 320);
+        QCOMPARE(flick->property("contentY").toReal(), 0);
+    }
+
+    void narrowingWindowKeepsUnwrappedCaretInView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(400, 'w'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        plain.key(Qt::Key_Z, Qt::AltModifier);
+        QVERIFY(!plain.item("editorView")->property("wrap").toBool());
+        QObject *area = plain.item("editorView")->property("area").value<QObject *>();
+        QObject *flick = plain.item("editorFlick");
+        area->setProperty("cursorPosition", 200);
+        auto caretInView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal left = flick->property("contentX").toReal();
+            return cursor.left() >= left && cursor.right() <= left + flick->property("width").toReal();
+        };
+        QTRY_VERIFY(caretInView());
+        plain.window->setWidth(500);
+        QTRY_VERIFY(flick->property("width").toReal() <= 500);
+        QTRY_VERIFY(caretInView());
+    }
+
     // A file too large to open, opened anyway, starts at its top: turning
     // editable doesn't send the cursor to the end.
     void openingALargeFileAnywayStartsAtTheTop()
