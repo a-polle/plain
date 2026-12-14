@@ -1828,6 +1828,14 @@ private slots:
         plain.window->setWidth(500);
         QTRY_VERIFY(flick->property("width").toReal() <= 500);
         QTRY_VERIFY(caretInView());
+
+        plain.window->setWidth(900);
+        QTRY_VERIFY(flick->property("width").toReal() > 500);
+        flick->setProperty("contentX", 100);
+        QVERIFY(!caretInView());
+        plain.window->setWidth(500);
+        QTRY_VERIFY(flick->property("width").toReal() <= 500);
+        QCOMPARE(flick->property("contentX").toReal(), 100);
     }
 
     // A file too large to open, opened anyway, starts at its top: turning
