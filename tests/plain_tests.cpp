@@ -1917,6 +1917,48 @@ private slots:
         QCOMPARE(flick->property("contentX").toReal(), 100);
     }
 
+    // A caret put back in view without scrolling, as a click does, counts
+    // as in view again.
+    void shrinkingKeepsACaretMovedBackIntoView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(300, '\n'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        auto *area = qobject_cast<QQuickItem *>(plain.item("editorView")->property("area").value<QObject *>());
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 2000);
+        const qreal height = flick->property("height").toReal();
+        int position = 0;
+        QVERIFY(QMetaObject::invokeMethod(area, "positionAt", Q_RETURN_ARG(int, position), Q_ARG(qreal, 0), Q_ARG(qreal, 2000 + height - 40)));
+        area->setProperty("cursorPosition", position);
+        QCOMPARE(flick->property("contentY").toReal(), 2000);
+        plain.window->setHeight(plain.window->height() - 200);
+        QTRY_VERIFY(flick->property("height").toReal() < height);
+        const QRectF cursor = area->property("cursorRectangle").toRectF();
+        const qreal top = flick->property("contentY").toReal();
+        QVERIFY(cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal());
+    }
+
+    // A resize that leaves the place where it was scrolls nothing, so it
+    // doesn't stop a flick on its way.
+    void resizingLeavesAFlickGoing()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 3000; ++i)
+            lines += "line " + QByteArray::number(i) + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 3000);
+        QVERIFY(QMetaObject::invokeMethod(flick, "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -3000)));
+        QTRY_VERIFY(flick->property("flicking").toBool());
+        const qreal height = flick->property("height").toReal();
+        plain.window->setHeight(plain.window->height() - 40);
+        QTRY_VERIFY(flick->property("height").toReal() < height);
+        QVERIFY(flick->property("flicking").toBool());
+    }
+
     // A file too large to open, opened anyway, starts at its top: turning
     // editable doesn't send the cursor to the end.
     void openingALargeFileAnywayStartsAtTheTop()
