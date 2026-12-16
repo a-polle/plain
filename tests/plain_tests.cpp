@@ -1826,6 +1826,35 @@ private slots:
         QVERIFY(inView());
     }
 
+    // A file opened at a line stays at that line when the window then
+    // takes its tiled size, which rewraps the text.
+    void openingAtALineSurvivesTheFirstResize()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        plain.startLine = 250;
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *editor = plain.item("editorView");
+        QObject *flick = plain.item("editorFlick");
+        auto shows250 = [&] {
+            return editor->property("firstLine").toInt() <= 250 && editor->property("lastLine").toInt() >= 250;
+        };
+        QCOMPARE(editor->property("currentLine").toInt(), 250);
+        QTRY_VERIFY(shows250());
+        const qreal width = flick->property("width").toReal();
+        plain.window->setWidth(plain.window->width() - 6);
+        QTRY_VERIFY(flick->property("width").toReal() < width);
+        QTest::qWait(50);
+        QVERIFY2(shows250(), qPrintable(QString("first %1 last %2").arg(editor->property("firstLine").toInt()).arg(editor->property("lastLine").toInt())));
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTest::qWait(50);
+        QVERIFY2(shows250(), qPrintable(QString("first %1 last %2").arg(editor->property("firstLine").toInt()).arg(editor->property("lastLine").toInt())));
+    }
+
     // Paging keeps its column across a short line, and its place on screen.
     void pagingKeepsItsColumnAndPlace()
     {
@@ -2890,6 +2919,7 @@ private:
         Launcher launcher;
         QQmlApplicationEngine engine;
         QQuickWindow *window = nullptr;
+        int startLine = 0;
 
         PlainWindow()
         {
@@ -2927,7 +2957,7 @@ private:
             context->setContextProperty("files", &files);
             context->setContextProperty("launcher", &launcher);
             context->setContextProperty("startPath", file.isEmpty() ? QString() : path(file));
-            context->setContextProperty("startLine", 0);
+            context->setContextProperty("startLine", startLine);
             context->setContextProperty("startFolder", folder.isEmpty() ? QString() : path(folder));
             context->setContextProperty("homePath", QDir::homePath());
             engine.load(QUrl::fromLocalFile(sourceFolder() + "/Main.qml"));
