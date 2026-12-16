@@ -1957,6 +1957,8 @@ private slots:
         plain.window->setHeight(plain.window->height() - 40);
         QTRY_VERIFY(flick->property("height").toReal() < height);
         QVERIFY(flick->property("flicking").toBool());
+        const qreal y = flick->property("contentY").toReal();
+        QTRY_VERIFY(flick->property("contentY").toReal() > y);
     }
 
     // A file too large to open, opened anyway, starts at its top: turning
