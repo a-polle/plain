@@ -163,7 +163,28 @@ Item {
         contentWidth: view.wrap ? width : area.implicitWidth
         contentHeight: area.implicitHeight
         onContentYChanged: view.updateVisibleLines()
-        onHeightChanged: view.updateVisibleLines()
+        // A smaller tile can clip the caret without moving it in the document.
+        // Scroll just enough to reveal it if it was visible before the resize.
+        property real previousHeight: 0
+        property real previousWidth: 0
+        function clipsCaret(start, end, offset, oldSize, size) {
+            return start >= offset && end <= offset + oldSize && end > offset + size
+        }
+        onWidthChanged: {
+            const cursor = area.cursorRectangle
+            const right = cursor.x + cursor.width
+            if (!view.wrap && clipsCaret(cursor.x, right, contentX, previousWidth, width))
+                contentX = Math.min(contentWidth - width, right + area.rightPadding - width)
+            previousWidth = width
+        }
+        onHeightChanged: {
+            const cursor = area.cursorRectangle
+            const bottom = cursor.y + cursor.height
+            if (clipsCaret(cursor.y, bottom, contentY, previousHeight, height))
+                contentY = Math.min(contentHeight - height, bottom + area.bottomPadding - height)
+            previousHeight = height
+            view.updateVisibleLines()
+        }
 
         // Shown whenever there's more to scroll to, not only while scrolling.
         ScrollBar.vertical: ThinScrollBar { ratio: flick.visibleArea.heightRatio }
