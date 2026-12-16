@@ -61,33 +61,34 @@ Item {
 
     // A wider or narrower view rewraps the text, and Qt's TextArea then pulls
     // the view to the cursor, to keep it visible. Scrolling with the wheel or
-    // trackpad leaves the cursor above the view, so the rewrap loses the place,
+    // trackpad leaves the cursor out of view, so the rewrap loses the place,
     // and the side-scrolling layout resizes by a pixel on every focus change.
-    // The cursor did not move, so the line at the top is what stays.
+    // A cursor that did not move and was out of view keeps the line at the top.
     property int topPosition: 0
     property real topOffset: 0
     property int cursorAt: -1
+    property rect cursorWas
+    property real wrapWidth: 0
     property bool rewrapped: false
 
-    // The cursor's rectangle is worked out before the view is pulled to it, so
-    // this still sees the view where the user left it.
+    // Kept as the view scrolls, so it is the line the user saw: by the time a
+    // rewrap is noticed, the text is already laid out at the new width.
     function rememberTop() {
+        if (rewrapped)
+            return
         topPosition = area.positionAt(0, flick.contentY)
         topOffset = flick.contentY - area.positionToRectangle(topPosition).y
     }
 
     function keepTopLine() {
-        if (!rewrapped)
-            return
         rewrapped = false
         const top = area.positionToRectangle(topPosition).y + topOffset
         flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top))
     }
 
-    // After the pull, and once the rewrap has settled.
-    onWidthChanged: {
-        if (rewrapped)
-            Qt.callLater(keepTopLine)
+    Connections {
+        target: flick
+        function onContentYChanged() { view.rememberTop() }
     }
 
     FontMetrics {
@@ -199,12 +200,19 @@ Item {
                 color: win.tint(theme.foreground, 0.05)
                 visible: area.selectionStart === area.selectionEnd
             }
-            // Same position means the text rewrapped around a cursor that did
-            // not move, which is the pull to undo; a moved cursor is Qt's to
-            // keep in view.
+            // Runs before Qt pulls the view to the cursor. A new width around a
+            // cursor that did not move is a rewrap; undone only when the cursor
+            // was out of view, since one in view is Qt's to keep there.
             onCursorRectangleChanged: {
-                view.rewrapped = area.cursorPosition === view.cursorAt
+                const was = view.cursorWas
+                const inView = was.y >= flick.contentY && was.y + was.height <= flick.contentY + flick.height
+                if (!view.rewrapped && !inView && area.cursorPosition === view.cursorAt && flick.width !== view.wrapWidth) {
+                    view.rewrapped = true
+                    Qt.callLater(view.keepTopLine)
+                }
                 view.cursorAt = area.cursorPosition
+                view.cursorWas = area.cursorRectangle
+                view.wrapWidth = flick.width
                 view.rememberTop()
             }
             onContentHeightChanged: view.updateVisibleLines()

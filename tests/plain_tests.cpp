@@ -1747,6 +1747,57 @@ private slots:
         QVERIFY(editor->property("firstLine").toInt() > 1);
     }
 
+    // Scrolled away from the cursor, a narrower window rewraps the text but
+    // keeps the line at the top, rather than jumping back to the cursor.
+    void rewrappingKeepsTheTopLineWhenScrolledAway()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *editor = plain.item("editorView");
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 3000);
+        const int top = editor->property("firstLine").toInt();
+        QVERIFY(top > 20);
+        const qreal width = flick->property("width").toReal();
+        plain.window->setWidth(plain.window->width() - 6);
+        QTRY_VERIFY(flick->property("width").toReal() < width);
+        QTRY_COMPARE(editor->property("firstLine").toInt(), top);
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTRY_COMPARE(editor->property("firstLine").toInt(), top);
+    }
+
+    // A cursor in view stays in view as a narrower window wraps its line
+    // further down.
+    void rewrappingKeepsACursorInView()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        auto *area = qobject_cast<QQuickItem *>(plain.item("editorView")->property("area").value<QObject *>());
+        QObject *flick = plain.item("editorFlick");
+        auto inView = [&] {
+            const QRectF cursor = area->property("cursorRectangle").toRectF();
+            const qreal top = flick->property("contentY").toReal();
+            return cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal();
+        };
+        int position = 0;
+        QVERIFY(QMetaObject::invokeMethod(area, "positionAt", Q_RETURN_ARG(int, position), Q_ARG(qreal, 0), Q_ARG(qreal, flick->property("height").toReal() - 40)));
+        area->setProperty("cursorPosition", position);
+        QVERIFY(inView());
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTest::qWait(50);
+        QVERIFY(inView());
+    }
+
     // Paging keeps its column across a short line, and its place on screen.
     void pagingKeepsItsColumnAndPlace()
     {
