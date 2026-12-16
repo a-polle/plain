@@ -31,6 +31,9 @@ int main(int argc, char *argv[]) {
     if (headless)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+    // Matches the window to plain.desktop. Set before QGuiApplication so Qt
+    // registers that name with the host portal when its desktop services start.
+    QGuiApplication::setDesktopFileName("plain");
     QGuiApplication app(argc, argv);
     app.setApplicationName("plain");
     app.setApplicationVersion(PLAIN_VERSION);
@@ -53,9 +56,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // Matches the window to plain.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon.
-    app.setDesktopFileName("plain");
     app.setWindowIcon(QIcon::fromTheme("plain"));
 
     // Omarchy points fontconfig's monospace at the font picked in its menu,
