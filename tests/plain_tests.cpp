@@ -1826,6 +1826,35 @@ private slots:
         QVERIFY(inView());
     }
 
+    // A file opened at a line stays at that line when the window then
+    // takes its tiled size, which rewraps the text.
+    void openingAtALineSurvivesTheFirstResize()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 300; ++i)
+            lines += "line " + QByteArray::number(i) + ' ' + QByteArray(70 + i * 7 % 60, 'x') + '\n';
+        write(plain.path("root/long.conf"), lines);
+        plain.startLine = 250;
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *editor = plain.item("editorView");
+        QObject *flick = plain.item("editorFlick");
+        auto shows250 = [&] {
+            return editor->property("firstLine").toInt() <= 250 && editor->property("lastLine").toInt() >= 250;
+        };
+        QCOMPARE(editor->property("currentLine").toInt(), 250);
+        QTRY_VERIFY(shows250());
+        const qreal width = flick->property("width").toReal();
+        plain.window->setWidth(plain.window->width() - 6);
+        QTRY_VERIFY(flick->property("width").toReal() < width);
+        QTest::qWait(50);
+        QVERIFY2(shows250(), qPrintable(QString("first %1 last %2").arg(editor->property("firstLine").toInt()).arg(editor->property("lastLine").toInt())));
+        plain.window->setWidth(560);
+        QTRY_VERIFY(flick->property("width").toReal() < 560);
+        QTest::qWait(50);
+        QVERIFY2(shows250(), qPrintable(QString("first %1 last %2").arg(editor->property("firstLine").toInt()).arg(editor->property("lastLine").toInt())));
+    }
+
     // Paging keeps its column across a short line, and its place on screen.
     void pagingKeepsItsColumnAndPlace()
     {
@@ -1915,6 +1944,50 @@ private slots:
         plain.window->setWidth(500);
         QTRY_VERIFY(flick->property("width").toReal() <= 500);
         QCOMPARE(flick->property("contentX").toReal(), 100);
+    }
+
+    // A caret put back in view without scrolling, as a click does, counts
+    // as in view again.
+    void shrinkingKeepsACaretMovedBackIntoView()
+    {
+        PlainWindow plain;
+        write(plain.path("root/long.conf"), QByteArray(300, '\n'));
+        QVERIFY(plain.load("root/long.conf", ""));
+        auto *area = qobject_cast<QQuickItem *>(plain.item("editorView")->property("area").value<QObject *>());
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 2000);
+        const qreal height = flick->property("height").toReal();
+        int position = 0;
+        QVERIFY(QMetaObject::invokeMethod(area, "positionAt", Q_RETURN_ARG(int, position), Q_ARG(qreal, 0), Q_ARG(qreal, 2000 + height - 40)));
+        area->setProperty("cursorPosition", position);
+        QCOMPARE(flick->property("contentY").toReal(), 2000);
+        plain.window->setHeight(plain.window->height() - 200);
+        QTRY_VERIFY(flick->property("height").toReal() < height);
+        const QRectF cursor = area->property("cursorRectangle").toRectF();
+        const qreal top = flick->property("contentY").toReal();
+        QVERIFY(cursor.top() >= top && cursor.bottom() <= top + flick->property("height").toReal());
+    }
+
+    // A resize that leaves the place where it was scrolls nothing, so it
+    // doesn't stop a flick on its way.
+    void resizingLeavesAFlickGoing()
+    {
+        PlainWindow plain;
+        QByteArray lines;
+        for (int i = 0; i < 3000; ++i)
+            lines += "line " + QByteArray::number(i) + '\n';
+        write(plain.path("root/long.conf"), lines);
+        QVERIFY(plain.load("root/long.conf", ""));
+        QObject *flick = plain.item("editorFlick");
+        flick->setProperty("contentY", 3000);
+        QVERIFY(QMetaObject::invokeMethod(flick, "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -3000)));
+        QTRY_VERIFY(flick->property("flicking").toBool());
+        const qreal height = flick->property("height").toReal();
+        plain.window->setHeight(plain.window->height() - 40);
+        QTRY_VERIFY(flick->property("height").toReal() < height);
+        QVERIFY(flick->property("flicking").toBool());
+        const qreal y = flick->property("contentY").toReal();
+        QTRY_VERIFY(flick->property("contentY").toReal() > y);
     }
 
     // A file too large to open, opened anyway, starts at its top: turning
@@ -2846,6 +2919,7 @@ private:
         Launcher launcher;
         QQmlApplicationEngine engine;
         QQuickWindow *window = nullptr;
+        int startLine = 0;
 
         PlainWindow()
         {
@@ -2883,7 +2957,7 @@ private:
             context->setContextProperty("files", &files);
             context->setContextProperty("launcher", &launcher);
             context->setContextProperty("startPath", file.isEmpty() ? QString() : path(file));
-            context->setContextProperty("startLine", 0);
+            context->setContextProperty("startLine", startLine);
             context->setContextProperty("startFolder", folder.isEmpty() ? QString() : path(folder));
             context->setContextProperty("homePath", QDir::homePath());
             engine.load(QUrl::fromLocalFile(sourceFolder() + "/Main.qml"));
