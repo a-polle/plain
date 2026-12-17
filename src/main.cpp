@@ -31,6 +31,10 @@ int main(int argc, char *argv[]) {
     if (headless)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+    // Plain sets its own style, fonts and colors; the session's platform theme
+    // (qtengine on Omarchy) would only add QtWidgets, KF6 and a portal read.
+    qputenv("QT_QPA_PLATFORMTHEME", "generic");
+
     // Matches the window to plain.desktop. Set before QGuiApplication so Qt
     // registers that name with the host portal when its desktop services start.
     QGuiApplication::setDesktopFileName("plain");
