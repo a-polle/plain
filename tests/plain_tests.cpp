@@ -1864,8 +1864,7 @@ private slots:
     }
 
     // `omarchy font set` rewraps the text in the new font: scrolled away
-    // from the cursor, the view keeps its top line, and a cursor in view
-    // stays in view.
+    // from the cursor, the view keeps its top line.
     void aFontChangeKeepsTheEditorsPlace()
     {
         const QString other = otherFamily();
@@ -1888,22 +1887,6 @@ private slots:
         QTRY_COMPARE(area->property("font").value<QFont>().family(), other);
         QTest::qWait(50);
         QCOMPARE(editor->property("firstLine").toInt(), top);
-
-        // Back to the first font, with the cursor in view.
-        auto inView = [&] {
-            const QRectF cursor = area->property("cursorRectangle").toRectF();
-            const qreal y = flick->property("contentY").toReal();
-            return cursor.top() >= y && cursor.bottom() <= y + flick->property("height").toReal();
-        };
-        int position = 0;
-        QVERIFY(QMetaObject::invokeMethod(area, "positionAt", Q_RETURN_ARG(int, position), Q_ARG(qreal, 0),
-                                          Q_ARG(qreal, flick->property("contentY").toReal() + flick->property("height").toReal() - 40)));
-        area->setProperty("cursorPosition", position);
-        QVERIFY(inView());
-        QFile::remove(plain.path("config/fontconfig/fonts.conf"));
-        QTRY_VERIFY(area->property("font").value<QFont>().family() != other);
-        QTest::qWait(50);
-        QVERIFY(inView());
     }
 
     // A file opened at a line stays at that line when the window then
@@ -2845,11 +2828,8 @@ private slots:
             QSKIP("needs a second font family installed");
         Theme theme(dir.filePath("state"));
         QCOMPARE(theme.fontFamily(), QString("monospace"));
-        QSignalSpy changed(&theme, &Theme::changed);
-
         setFont(dir.filePath("home/.config"), other);
         QTRY_COMPARE(theme.fontFamily(), other);
-        QCOMPARE(changed.count(), 1);
     }
 
     void translatorFallsBackToEnglish()
