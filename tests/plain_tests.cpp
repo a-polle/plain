@@ -3088,13 +3088,14 @@ private:
         }
     };
 
-    // A family other than the one fontconfig's monospace names now, or
-    // nothing when only one is installed.
+    // An installed family other than the one fontconfig's monospace names
+    // now, or nothing: Qt lists its generic names even with no fonts at all.
     static QString otherFamily()
     {
         const QString current = QFontInfo(QFont("monospace")).family();
         for (const QString &family : QFontDatabase::families())
-            if (family != current && !family.contains('[') && !QFontDatabase::isPrivateFamily(family))
+            if (family != current && !family.contains('[') && !QFontDatabase::isPrivateFamily(family)
+                && QFontInfo(QFont(family)).family() == family)
                 return family;
         return {};
     }
