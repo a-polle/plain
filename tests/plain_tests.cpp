@@ -1619,6 +1619,21 @@ private slots:
         QTRY_VERIFY(plain.editorFocused());
     }
 
+    // The file dialog is a window of its own, so there can be new changes by
+    // the time a file is picked in it.
+    void openingFromTheDialogAsksAboutUnsavedChanges()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+        // Enter saves.
+        plain.key(Qt::Key_Return);
+        QTRY_COMPARE(plain.doc.path(), plain.path("root/a.conf"));
+        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("xb\n"));
+    }
+
     // Ctrl+H: hidden files in the files, find and replace in the text.
     void ctrlHDependsOnWhereTheKeysAre()
     {
