@@ -62,6 +62,9 @@ ApplicationWindow {
     // A save asked for while closing or opening another file goes on to do
     // that once it succeeds. Whatever happened, nothing waits on it after.
     function afterSave(saved) {
+        // A failed chooser operation must leave a question that's still open alone.
+        if (!saved && unsaved.opened)
+            return
         const action = pendingAction
         pendingAction = ""
         if (saved && action.length > 0)
@@ -206,16 +209,16 @@ ApplicationWindow {
     Connections {
         target: picker
         function onOpenSelected(url) {
+            if (unsaved.opened)
+                return
             win.pendingUrl = url
             win.request("open")
         }
         function onSaveSelected(url) { win.afterSave(doc.saveAsUrl(url)) }
-        // A question asked while the chooser was up keeps its pending action.
-        function onCancelled() { if (!unsaved.opened) win.afterSave(false) }
+        function onCancelled() { win.afterSave(false) }
         function onFailed(message) {
             pickerError.text = message
-            if (!unsaved.opened)
-                win.afterSave(false)
+            win.afterSave(false)
         }
     }
 

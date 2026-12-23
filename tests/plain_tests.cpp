@@ -1650,6 +1650,35 @@ private slots:
         QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
     }
 
+    void pickingAFileDoesNotReplaceAnOpenCloseQuestion()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
+        plain.key(Qt::Key_D);
+        QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(plain.doc.path(), plain.path("root/b.conf"));
+    }
+
+    void failingToSaveAsDoesNotClearAnOpenCloseQuestion()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        emit plain.picker.saveSelected(QUrl::fromLocalFile(plain.path("missing/copy.conf")));
+        QVERIFY(plain.doc.modified());
+        plain.key(Qt::Key_D);
+        QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
+    }
+
     // Ctrl+H: hidden files in the files, find and replace in the text.
     void ctrlHDependsOnWhereTheKeysAre()
     {
