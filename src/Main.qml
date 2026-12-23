@@ -210,10 +210,12 @@ ApplicationWindow {
             win.request("open")
         }
         function onSaveSelected(url) { win.afterSave(doc.saveAsUrl(url)) }
-        function onCancelled() { win.afterSave(false) }
+        // A question asked while the chooser was up keeps its pending action.
+        function onCancelled() { if (!unsaved.opened) win.afterSave(false) }
         function onFailed(message) {
             pickerError.text = message
-            win.afterSave(false)
+            if (!unsaved.opened)
+                win.afterSave(false)
         }
     }
 
