@@ -91,7 +91,7 @@ ApplicationWindow {
         if (action === "close") {
             discardConfirmed = true
             win.close()
-        } else {
+        } else if (action === "open" || action === "openPath") {
             discardConfirmed = false
             if (action === "open")
                 doc.openUrl(pendingUrl)

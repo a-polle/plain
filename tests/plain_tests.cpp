@@ -1634,6 +1634,23 @@ private slots:
         QCOMPARE(read(plain.path("root/b.conf")), QByteArray("xb\n"));
     }
 
+    void discardingWithNoPendingActionKeepsTheDocument()
+    {
+        PlainWindow plain;
+        QVERIFY(plain.load("root/b.conf", ""));
+        plain.type("x");
+        plain.key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+
+        // Cancel the separate file chooser while the close question is open.
+        emit plain.picker.cancelled();
+        plain.key(Qt::Key_D);
+        QVERIFY(!plain.item("unsaved")->property("opened").toBool());
+        QCOMPARE(plain.doc.path(), plain.path("root/b.conf"));
+        QCOMPARE(plain.doc.textDocument()->toPlainText(), QString("xb\n"));
+        QVERIFY(plain.doc.modified());
+    }
+
     // Ctrl+H: hidden files in the files, find and replace in the text.
     void ctrlHDependsOnWhereTheKeysAre()
     {
