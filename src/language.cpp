@@ -138,7 +138,12 @@ void Languages::addConfig() {
     // key = value, with comments after # or ;.
     const Rule variable{"$", R"(\$(?:\{[^}]*\}?|\w+))", T::Constant};
     Language conf;
+    // After something else on its line, a # and six or eight hex digits are a
+    // color, as in Kitty's "background #1a1b26". The short #rgb stays a
+    // comment: "#add" and "#bad" are as likely the first word of one.
     conf.rules = {{"[", R"(\[\[?[^\]]*\]\]?(?=\s*$|\s+[#;])|\[.*\](?=\s*$))", T::Keyword, R::First},
+                  {"#", "#.*", T::Comment, R::First},
+                  {"#", R"(#(?:[\da-fA-F]{8}|[\da-fA-F]{6})(?![\w.-]))", T::Number},
                   spacedHash,
                   {";", ";.*", T::Comment, R::First}, {";", R"((?<=\]\s);.*)", T::Comment},
                   {"\"", R"re((?<!\w)")re", T::String, R::Escapes, "\""},

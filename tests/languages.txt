@@ -18,6 +18,10 @@ general { # another
 wwwwwww...ccccccccc
     gaps_in = 5 # px
 ....kkkkkkk...n.cccc
+    shadow = #1a1b26cc # with its alpha
+....kkkkkk...nnnnnnnnn.cccccccccccccccc
+    text = white #add a shadow
+....kkkk.........ccccccccccccc
     col.active = $accent "a # b"
 ....kkkkkkkkkk...xxxxxxx.sssssss
 }
