@@ -1634,48 +1634,33 @@ private slots:
         QCOMPARE(read(plain.path("root/b.conf")), QByteArray("xb\n"));
     }
 
-    // Cancelling the file chooser leaves a close question that was asked
-    // meanwhile, so its Discard still closes the window.
-    void discardingStillClosesAfterTheFileChooserIsCancelled()
+    void chooserRepliesLeaveTheCloseQuestionAlone_data()
     {
-        PlainWindow plain;
-        QVERIFY(plain.load("root/b.conf", ""));
-        plain.type("x");
-        plain.key(Qt::Key_W, Qt::ControlModifier);
-        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
-
-        emit plain.picker.cancelled();
-        plain.key(Qt::Key_D);
-        QTRY_VERIFY(!plain.window->isVisible());
-        QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
+        QTest::addColumn<QString>("reply");
+        QTest::newRow("cancelled") << QString("cancel");
+        QTest::newRow("file picked") << QString("open");
+        QTest::newRow("save as failed") << QString("save");
     }
 
-    void pickingAFileDoesNotReplaceAnOpenCloseQuestion()
+    void chooserRepliesLeaveTheCloseQuestionAlone()
     {
+        QFETCH(QString, reply);
         PlainWindow plain;
         QVERIFY(plain.load("root/b.conf", ""));
         plain.type("x");
         plain.key(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
 
-        emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
-        plain.key(Qt::Key_D);
-        QTRY_VERIFY(!plain.window->isVisible());
-        QCOMPARE(plain.doc.path(), plain.path("root/b.conf"));
-    }
-
-    void failingToSaveAsDoesNotClearAnOpenCloseQuestion()
-    {
-        PlainWindow plain;
-        QVERIFY(plain.load("root/b.conf", ""));
-        plain.type("x");
-        plain.key(Qt::Key_W, Qt::ControlModifier);
-        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
-
-        emit plain.picker.saveSelected(QUrl::fromLocalFile(plain.path("missing/copy.conf")));
+        if (reply == "cancel")
+            emit plain.picker.cancelled();
+        else if (reply == "open")
+            emit plain.picker.openSelected(QUrl::fromLocalFile(plain.path("root/a.conf")));
+        else
+            emit plain.picker.saveSelected(QUrl::fromLocalFile(plain.path("missing/copy.conf")));
         QVERIFY(plain.doc.modified());
         plain.key(Qt::Key_D);
         QTRY_VERIFY(!plain.window->isVisible());
+        QCOMPARE(plain.doc.path(), plain.path("root/b.conf"));
         QCOMPARE(read(plain.path("root/b.conf")), QByteArray("b\n"));
     }
 

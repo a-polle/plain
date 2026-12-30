@@ -59,16 +59,12 @@ ApplicationWindow {
             afterSave(doc.save())
     }
 
-    // A save asked for while closing or opening another file goes on to do
-    // that once it succeeds. Whatever happened, nothing waits on it after.
+    // Only a successful save can complete a pending open or close.
     function afterSave(saved) {
-        // A failed chooser operation must leave a question that's still open alone.
-        if (!saved && unsaved.opened)
-            return
-        const action = pendingAction
-        pendingAction = ""
-        if (saved && action.length > 0)
-            finish(action)
+        if (saved)
+            finish(pendingAction)
+        else if (!unsaved.opened)
+            pendingAction = ""
     }
 
     function saveAs() {
@@ -628,7 +624,6 @@ ApplicationWindow {
                 // A failed save leaves the banner up and the window open.
                 win.save()
             } else if (choice === "discard") {
-                win.discardConfirmed = win.pendingAction === "close"
                 win.finish(win.pendingAction)
             } else {
                 win.pendingAction = ""
