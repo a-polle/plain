@@ -54,6 +54,7 @@ public:
     QColor yellow() const { return color("yellow"); }
     QColor blue() const { return color("blue"); }
     QColor magenta() const { return color("magenta"); }
+    QColor cyan() const { return color("cyan"); }
     QColor orange() const { return color("orange"); }
     bool light() const { return m_light; }
     int radius() const { return m_radius; }

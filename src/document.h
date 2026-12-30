@@ -75,6 +75,8 @@ public:
     QString fileName() const;
     QString language() const { return m_language; }
     QString commentPrefix() const;
+    // What a line is in can have comments of its own, as a script in a page.
+    QString commentPrefix(const QTextBlock &line) const;
     QString lineEnding() const { return m_crlf ? "CRLF" : "LF"; }
     QString indentUnit() const { return m_indentUnit; }
     bool modified() const;

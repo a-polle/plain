@@ -22,6 +22,9 @@ target_include_directories(plain_core PUBLIC src)
 target_link_libraries(plain_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Network PkgConfig::FONTCONFIG)
 target_compile_options(plain_core PUBLIC -Wall -Wextra)
+# The languages are tables, filled once. Optimizing that takes many times as
+# long to compile, and only makes it larger.
+set_source_files_properties(src/language.cpp PROPERTIES COMPILE_OPTIONS -O1)
 
 # The version comes from the release, never from the code: a tag's tarball
 # unpacks as plain-<version>, and a checkout asks git.
