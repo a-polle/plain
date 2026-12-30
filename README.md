@@ -32,10 +32,31 @@ A config file is read by a program that won't forgive a surprise, so Plain:
 plain ~/.config/hypr/bindings.lua
 plain +42 /etc/pacman.conf     # at line 42
 plain ~/.config/hypr           # a folder, with its files beside the text
+plain --tui /etc/pacman.conf   # in the terminal, as it is over SSH
 EDITOR=plain git commit        # waits until the window closes
 ```
 
 Plain runs in the foreground until its window closes, so it works as `$EDITOR`, `$VISUAL` and `$SUDO_EDITOR`.
+
+## In a terminal
+
+![Plain over SSH, with a word selected and the menu a right click opens](docs/terminal.png)
+
+Over SSH, or without a display, Plain opens in the terminal it was started in: the same files, find bar and dialogs, the same keys and the same care with files. It takes its colors from the terminal, so it looks like the desktop you connect from, with nothing to set up on the server.
+
+The mouse works as it does in the window: click, double-click and drag in the text, right-click for a menu, scroll, and drag files into folders. Copying puts the text on your own desktop's clipboard. Pasting takes it from there where the terminal lets it; if yours doesn't, use its own paste key. In tmux, `set -s get-clipboard request` lets it.
+
+Some terminals send Ctrl+Shift+S as Ctrl+S, and tmux keeps Ctrl+B for itself, so there are other keys for those. F1 lists the ones that work where you are.
+
+| Key | Action |
+| --- | --- |
+| F12 | Save as |
+| Ctrl+Y | Redo |
+| F6 | Move between files and text |
+| F7 | New folder |
+| F9 | Show or hide the files |
+| Alt+Enter | Replace all, in the find bar |
+| Alt and the underlined letter | Press a button in the bar about the file |
 
 ## Languages
 
@@ -62,7 +83,7 @@ In the files, Enter opens a file, asking first about unsaved changes. F2 renames
 | --- | --- |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+O / Ctrl+W | Open / close |
-| Ctrl+N | New file in the files, or a new window without them |
+| Ctrl+N | New file in the files, or a new window without them (in a terminal, a new file) |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+F / Ctrl+H | Find / find and replace, again to close |
 | Enter / Shift+Enter, F3 / Shift+F3 | Next / previous match |
@@ -87,7 +108,7 @@ Plain is C++ and Qt Quick, built with CMake.
 
 ```sh
 bin/build      # build/plain
-bin/test       # the tests, offscreen
+bin/test       # the tests, offscreen and in a terminal of their own
 ```
 
 ## License

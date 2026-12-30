@@ -962,6 +962,8 @@ private slots:
         QVERIFY(!Arguments::parse({"plain", "a", "b"}).error.isEmpty());
         QVERIFY(!Arguments::parse({"plain", "--wait", "a"}).error.isEmpty());
         QVERIFY(Arguments::parse({"plain"}).path.isEmpty());
+        QVERIFY(Arguments::parse({"plain", "--tui", "+3", "a"}).tui);
+        QVERIFY(!Arguments::parse({"plain", "--", "--tui"}).tui);
         // After --, even a name that looks like a URL is a filename.
         QCOMPARE(Arguments::parse({"plain", "--", "a://b"}).path, QString("a://b"));
         QVERIFY(Arguments::parse({"plain", "--", "a://b"}).error.isEmpty());
