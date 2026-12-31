@@ -982,10 +982,7 @@ void Languages::addMarkdown() {
         {":", ":{3,}.*", T::Keyword, R::First}};
     const Rule quoted{">", ">", T::Comment, R::First, "", "markdown-quote"};
     // Pandoc's can end in ... too.
-    Language front = all["yaml"];
-    front.rules.prepend({".", R"(^\.\.\.\s*$)", T::Comment, R::First | R::Ends});
-    insert("front-matter", front);
-    const Rule frontMatter{"-", R"(---\s*$)", T::Comment, R::Top | R::Alone, "---", "front-matter"};
+    const Rule frontMatter{"-", R"(---\s*$)", T::Comment, R::Top | R::Alone, "---\n...", "yaml"};
     const Rule plusMatter{"+", R"(\+\+\+\s*$)", T::Comment, R::Top | R::Alone, "+++", "toml"};
     const auto tags = [](const QString &language) {
         return QVector<Rule>{{"<", R"(</?[A-Za-z][\w:.-]*(?=[^<>]*>))", T::Keyword, 0, ">", language},

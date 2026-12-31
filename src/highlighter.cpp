@@ -181,15 +181,21 @@ private:
             }
             // Of two heredocs, the second waits for the first to end.
             const bool waits = region.is(Rule::Below) && r + 1 < m_regions.size() && m_regions.at(r + 1).is(Rule::Below);
-            if (!region.is(Rule::Alone) || waits)
+            // Front matter ends only at the margin.
+            if (!region.is(Rule::Alone) || waits || (region.is(Rule::Top) && m_indent > 0))
                 continue;
             qsizetype from = m_indent;
             while (from < m_size && m_text.at(from) == '>') // a fence in a quote
                 from = pastSpace(from + 1);
-            if (!QStringView(m_text).sliced(from).startsWith(region.close))
+            // Any of its lines will do.
+            QStringView close;
+            for (const QStringView one : QStringView(region.close).split(u'\n'))
+                if (QStringView(m_text).sliced(from).startsWith(one))
+                    close = one;
+            if (close.isEmpty())
                 continue;
-            qsizetype end = from + region.close.size();
-            const QChar last = region.close.back();
+            qsizetype end = from + close.size();
+            const QChar last = close.back();
             while ((last == '`' || last == '~') && at(end) == last) // a fence can be longer than it has to
                 ++end;
             if (region.is(Rule::Shared) ? at(end).isLetterOrNumber() || at(end) == '_' : pastSpace(end) < m_size)
@@ -241,7 +247,7 @@ private:
         Region region;
         region.rule = &rule;
         region.close = QString(rule.close).replace("\\1", captured.value(1));
-        if (rule.close == "\\1" && region.close.size() == 1)
+        if (rule.close == "\\1" && region.close.size() == 1 && !(rule.how & Rule::Alone))
             region.close = turned(region.close.at(0));
         // A fence can name a language Plain doesn't have, or none at all.
         const QString named = captured.value(2);

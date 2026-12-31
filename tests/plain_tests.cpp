@@ -2640,6 +2640,9 @@ private slots:
         QCOMPARE(toggled(4), QString("ls"));
         // So is what closes something: the rest of the file would be in it.
         QCOMPARE(toggled(2), QString("```"));
+        QVERIFY(open("a.md", "---\na: b\n...\ntext\n"));
+        QCOMPARE(toggled(2), QString("..."));
+        QCOMPARE(toggled(1), QString("# a: b"));
         QVERIFY(open("a.php", "<?php\nf();\n?>\n"));
         QCOMPARE(toggled(2), QString("?>"));
         QVERIFY(open("a.sh", "cat <<EOF\na\nEOF\nx=$(\n  ls\n)\n"));
@@ -2721,8 +2724,8 @@ private slots:
         // TOML's ''' has no escapes, its """ does.
         QCOMPARE(Highlighter::tokens("toml", {"a = '''\\''' # b", "a = \"\"\"\\\"\"\" # b"}),
                  QString("k...sssssss.ccc\nk...sssssssssss"));
-        QCOMPARE(Highlighter::tokens("markdown", {"---", "a: b", "...", "a: `b`"}),
-                 QString("ccc\nk...\nccc\n...sss"));
+        QCOMPARE(Highlighter::tokens("markdown", {"---", "a: |", "  ...", "...", "a: `b`"}),
+                 QString("ccc\nk..w\nsssss\nccc\n...sss"));
         QCOMPARE(Highlighter::tokens("yaml", {"- name: x#y # z", "  on: true"}),
                  QString("..kkkk......ccc\n..kk..xxxx"));
         QCOMPARE(Highlighter::tokens("conf", {"general {", "    gaps_in = 5 # px", "}"}),

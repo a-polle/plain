@@ -280,7 +280,7 @@ hi $name
 sssxxxxx
 EOT
 sss
-print <<"  E T", <<'.';
+print <<"  E T", <<']';
 ......sssssssss..sssss.
 $x's
 xxss
@@ -288,7 +288,7 @@ xxss
 ..sss
 $x's
 ssss
-.
+]
 s
 =pod
 cccc

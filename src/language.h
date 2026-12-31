@@ -48,7 +48,8 @@ struct Rule {
     QRegularExpression open;
     Token token;
     int how;
-    QString close;  // \1 is what open's first group matched, a bracket turned around
+    QString close;  // \1 is what open's first group matched, a bracket turned around;
+                    // one Alone can have several, a line each
     QString inside; // or \2, what its second group did: the language a fence names
     std::shared_ptr<const Rule> then;
 };
