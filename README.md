@@ -2,7 +2,7 @@
 
 ![Plain editing hypr/bindings.lua, its folder's files beside it](docs/plain.png)
 
-Plain is Omarchy's text editor for config files: the editor you don't have to learn. Ctrl+S saves, Ctrl+Z undoes, Ctrl+F finds, and the window closes like any other. It follows Omarchy's theme, font and language, colors Lua, hyprlang/INI, TOML, JSON, YAML, shell and CSS in the theme's palette, and keeps to one window and one file, with the folder's files beside it when you want them.
+Plain is Omarchy's text editor for config files: the editor you don't have to learn. Ctrl+S saves, Ctrl+Z undoes, Ctrl+F finds, and the window closes like any other. It follows Omarchy's theme, font and language, colors config, scripts, code and Markdown in the theme's palette, and keeps to one window and one file, with the folder's files beside it when you want them.
 
 <table>
   <tr>
@@ -36,6 +36,19 @@ EDITOR=plain git commit        # waits until the window closes
 ```
 
 Plain runs in the foreground until its window closes, so it works as `$EDITOR`, `$VISUAL` and `$SUDO_EDITOR`.
+
+## Languages
+
+Plain tells a language by the file's name, its extension or its first line, and colors it with the theme:
+
+- **Config:** hyprlang, INI and other `key = value` files, TOML, JSON, YAML, KDL, Nix, Terraform.
+- **Scripts:** shell, fish, PowerShell, Python, Ruby, Perl, Lua, Vim, Makefiles, CMake, Dockerfiles.
+- **Code:** C, C++, C#, Java, Kotlin, Groovy, Scala, Dart, Swift, Go, Rust, Zig, JavaScript, TypeScript, JSX, QML, PHP, SQL, GraphQL, Protocol Buffers, GLSL, Haskell, Elixir, R, Julia, Lisp.
+- **Text:** Markdown, MDX, HTML, ERB, Vue, Svelte, Astro, XML, CSS, SCSS, LaTeX, diffs, and git's commit messages and rebases.
+
+What's inside of something else is colored as what it is: the script in a page, the Ruby in ERB, the shell in a Markdown fence or a GitHub workflow. Ctrl+/ comments it that way too.
+
+A language is an entry in `src/language.cpp` and a sample in `tests/languages.txt`, with no library behind it.
 
 ## Files
 
