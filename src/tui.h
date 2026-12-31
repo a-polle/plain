@@ -95,7 +95,8 @@ private:
     };
     struct Paste {
         QTextCursor at;
-        int revision;  // of the text it was asked for in
+        int revision;      // of the text it was asked for in
+        bool late = false; // nothing came for it, though it still may
     };
     struct Banner {
         QString message;

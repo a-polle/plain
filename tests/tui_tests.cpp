@@ -1469,6 +1469,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(plain.text(), "twoone one \n", 3000);
     }
 
+    // With nothing copied, nothing's pasted, and the next paste doesn't go
+    // where that one would have.
+    void aPasteOfNothingIsOver()
+    {
+        for (const bool answers : {true, false}) {
+            Plain plain("a.txt", "one two\n");
+            plain.start().send(QByteArrayList{"\x1b[?62c", ctrl('v')});
+            if (answers)
+                plain.send("\x1b[?62c");
+            else
+                QTest::qWait(1100);
+            QCOMPARE(plain.text(), "one two\n");
+            plain.send({"\x1b[1;6C", ctrl('c'), End, "\x1b[I", ctrl('v')});
+            if (answers)
+                plain.send({"\x1b[?62c", "\x1b[?62c"});
+            QTRY_COMPARE_WITH_TIMEOUT(plain.text(), "one twoone \n", 3000);
+        }
+    }
+
     // The first answer can get lost: nothing may be attached to a session yet
     // that Plain is started in.
     void aLostAnswerHoldsNothingUp()

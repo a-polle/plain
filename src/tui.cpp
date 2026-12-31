@@ -39,6 +39,8 @@ Tui::Tui(Theme *theme, Document *document, Editing *editing, FileTree *files, QO
         m_ready = true;
         while (!m_copied.isEmpty() && !m_pastes.isEmpty())
             insert(m_pastes.takeFirst(), m_copied);
+        for (Paste &paste : m_pastes)
+            paste.late = true;
         refresh();
     });
 
@@ -849,6 +851,8 @@ void Tui::paste() {
         insert(*at, m_copied);
         return;
     }
+    // One that nothing came for is over, now there's a newer one.
+    m_pastes.removeIf([](const Paste &paste) { return paste.late; });
     // Where it was asked for, whatever is typed before the answer comes.
     m_pastes << Paste{*at, at->document()->revision()};
     m_pastes.last().at.setKeepPositionOnInsert(true);
@@ -1019,8 +1023,12 @@ void Tui::answered() {
     if (question == Question::Clipboard) {
         // It keeps its clipboard to itself, or is asking the user about it
         // first: then what was copied here, or else what it may still say.
-        if (!std::exchange(m_pasteAnswered, false) && !m_copied.isEmpty() && !m_pastes.isEmpty())
-            insert(m_pastes.takeFirst(), m_copied);
+        const auto paste = std::find_if(m_pastes.begin(), m_pastes.end(), [](const Paste &one) { return !one.late; });
+        if (!std::exchange(m_pasteAnswered, false) && paste != m_pastes.end()) {
+            paste->late = m_copied.isEmpty();
+            if (!paste->late)
+                insert(m_pastes.takeAt(paste - m_pastes.begin()), m_copied);
+        }
     } else {
         if (m_answers.contains(TerminalEvent::PageColor))
             m_page = m_answers.value(TerminalEvent::PageColor);
