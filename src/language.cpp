@@ -214,7 +214,8 @@ void Languages::addConfig() {
           {"%", "%.*", T::Keyword, R::First},
           {"", R"((?:[^\s#'"\[\]{},&*!|>%@`:?-]|[-:?](?=\S))(?:[^:#]|:(?=\S)|(?<=\S)#)*?(?=\s*:(?:\s|$)))",
            T::Key, R::First},
-          {"|>", R"((?<=\brun: )[|>][-+\d]*(?=\s*$))", T::Keyword, R::Deeper | R::Below, "", "shell"},
+          {"|>", R"((?<=\brun: |\brun:  |\brun["']: )[|>][-+\d]*(?=\s*(?:#.*)?$))", T::Keyword,
+           R::Deeper | R::Below, "", "shell"},
           {"|>", R"([|>][-+\d]*(?=\s*(?:#.*)?$))", T::Keyword, R::Deeper | R::Below, "", "string"}});
     all["yaml"].lead = "-";
     all["yaml"].comment = "#";
@@ -367,7 +368,7 @@ void Languages::addScripts() {
     const Rule spacedExpression{"/", R"((?<=\w )/(?![\s=/])(?:[^\\/\[]|\\.|\[(?:[^\]\\]|\\.)*+\])++/\w*)", T::String};
     const Rule code{"#", R"(#\{)", T::Keyword, R::Lines | R::Pairs, "}", "ruby"};
     Language ruby;
-    ruby.rules = {{"=", "=begin\\b.*", T::Comment, R::First | R::Alone, "=end"},
+    ruby.rules = {{"=", "=begin\\b.*", T::Comment, R::First | R::Alone | R::Shared, "=end"},
                   {"_", "__END__$", T::Comment, R::First | R::Lines, "\n"},
                   hash,
                   {"\"", "\"", T::String, R::Lines | R::Escapes, "\"", "ruby-text"},
@@ -377,9 +378,9 @@ void Languages::addScripts() {
                   {"%", R"(%[QWIrx]?([(\[{<|!])(?![\s=]))", T::String,
                    R::Value | R::Lines | R::Escapes | R::Pairs, "\\1", "ruby-text"},
                   {"%", R"(%[QWIrx]([(\[{<|!/]))", T::String, R::Lines | R::Escapes | R::Pairs, "\\1", "ruby-text"},
-                  {"<", R"(<<[~-]?'(\w+)')", T::String, R::Below | R::Alone, "\\1", "string"},
-                  {"<", R"(<<(?:[~-](?=["`\w])|(?=["`A-Z]))["`]?(\w+)["`]?)", T::String, R::Below | R::Alone,
-                   "\\1", "ruby-text"},
+                  {"<", R"((?|<<[~-]'([^']+)'|<<'(\w+)'))", T::String, R::Below | R::Alone, "\\1", "string"},
+                  {"<", R"re((?|<<[~-]"([^"]+)"|<<(?:[~-](?=["`\w])|(?=["`A-Z]))["`]?(\w+)["`]?))re", T::String,
+                   R::Below | R::Alone, "\\1", "ruby-text"},
                   expression,
                   spacedExpression,
                   {":", R"((?<![:\w]):(?:[A-Za-z_]\w*[?!]?|"(?:[^"\\]|\\.)*+"|\[\]=?|[+*/<>=!~-]+))", T::Constant},
@@ -414,7 +415,7 @@ void Languages::addScripts() {
     const Rule perlVariable{"$@%", R"(\$\#?\{?\^?\w+\}?|[@%]\{?\w+\}?(?![\w%])|\$[&`'"+!/\\,;.:|?~=0-9@$<>()\[\]-])",
                             T::Constant};
     Language perl;
-    perl.rules = {{"=", R"(^=[a-zA-Z]\w*.*)", T::Comment, R::First | R::Alone, "=cut"},
+    perl.rules = {{"=", R"(^=[a-zA-Z]\w*.*)", T::Comment, R::First | R::Alone | R::Shared, "=cut"},
                   {"_", "__(?:END|DATA)__$", T::Comment, R::First | R::Lines, "\n"},
                   {"$@%", R"([$@%](?:\w|::)+(?=(?:\[[^\]]*\]|\{[^}]*\})?\s*(?:\|\||//|&&|[-+*.])?=(?![=~>])))", T::Key},
                   perlVariable,
@@ -427,8 +428,8 @@ void Languages::addScripts() {
                   {"sty", R"((?<![\w$@%>{-])(?:s|tr|y)([/|!#,])(?:[^\\]|\\.)*?\1(?:[^\\]|\\.)*?\1\w*)", T::String},
                   {"sty", R"((?<![\w$@%>{-])(?:s|tr|y)\s*\{(?:[^\\{}]|\\.|\{[^{}]*\})*\}\s*)"
                           R"(\{(?:[^\\{}]|\\.|\{[^{}]*\})*\}\w*)", T::String},
-                  {"<", R"(<<~?'(\w+)')", T::String, R::Below | R::Alone, "\\1", "string"},
-                  {"<", R"re(<<~?"?([A-Z_]\w*)"?)re", T::String, R::Below | R::Alone, "\\1", "perl-text"},
+                  {"<", R"(<<~?'\s*([^']+)')", T::String, R::Below | R::Alone, "\\1", "string"},
+                  {"<", R"re((?|<<~?"\s*([^"]+)"|<<~?([A-Z_]\w*)))re", T::String, R::Below | R::Alone, "\\1", "perl-text"},
                   expression, spacedExpression};
     perl.marks = "_";
     perl.keywords = split("if elsif else unless while until for foreach do sub return my our local state use no "
@@ -864,24 +865,24 @@ void Languages::addWeb() {
                                          {"/?", R"([/?](?=>))", T::Keyword},
                                          {"", R"((?<==)[^\s"'<>{=]+)", T::String},
                                          {"", R"([^\s"'<>/={}]+)", T::Key}});
-        const auto holding = [&](const char *open, const char *close, const char *language) {
-            return Rule{"<", open, T::Keyword, R::Lines, ">", name + "-tag"}
-                .followed(Rule{"", "", T::Keyword, R::Lines | R::Outright, close, language}.followed(closingName));
+        // <script>, or <SCRIPT>, but not <script-widget>.
+        const auto holding = [&](const QString &tag, const char *with, const char *language) {
+            return Rule{"<", "(?i)<" + tag + "(?![\\w:.-])" + with, T::Keyword, R::Lines, ">", name + "-tag"}
+                .followed(Rule{"", "", T::Keyword, R::Lines | R::Outright, "</" + tag, language}.followed(closingName));
         };
         QVector<Rule> rules = embeds + more;
         rules += {{"<", "<!--", T::Comment, R::Lines, "-->"},
                   {"<", R"(<!\[CDATA\[)", T::String, R::Lines, "]]>"},
                   {"<", "<![A-Za-z][^>]*>?", T::Keyword}};
         if (name != "xml")
-            rules += {holding(R"(<script\b(?=[^>]*\blang=["']?tsx))", "</script", "tsx"),
-                      holding(R"(<script\b(?=[^>]*\blang=["']?ts))", "</script", "typescript"),
-                      holding(R"(<script\b(?=[^>]*\btype=["'](?:[\w/+]*json|importmap|speculationrules)))", "</script",
-                              "json"),
-                      holding(R"(<script\b(?=[^>]*\btype=["'](?!module|text/(?:babel|javascript)|application/javascript)))",
-                              "</script", "text"),
-                      holding(R"(<script\b)", "</script", "javascript"),
-                      holding(R"(<style\b(?=[^>]*\blang=["']?(?:s[ca]ss|less)))", "</style", "scss"),
-                      holding(R"(<style\b)", "</style", "css")};
+            rules += {holding("script", R"((?=[^>]*\blang=["']?tsx))", "tsx"),
+                      holding("script", R"((?=[^>]*\blang=["']?ts))", "typescript"),
+                      holding("script", R"((?=[^>]*\btype=["'](?:[\w/+]*json|importmap|speculationrules)))", "json"),
+                      holding("script", R"((?=[^>]*\btype=["'](?!module|text/(?:babel|javascript)|application/javascript)))",
+                              "text"),
+                      holding("script", "", "javascript"),
+                      holding("style", R"((?=[^>]*\blang=["']?(?:s[ca]ss|less)))", "scss"),
+                      holding("style", "", "css")};
         rules += {{"<", R"(</?[A-Za-z_][\w:.-]*)", T::Keyword, R::Lines, ">", name + "-tag"}, entity};
         addInside(name, T::None, rules);
         all[name].comment = "<!--";
@@ -912,8 +913,8 @@ void Languages::addWeb() {
     php.rules = {{"/", R"(//(?:(?!\?>).)*)", T::Comment}, slashStar, {"#", R"(#(?!\[)(?:(?!\?>).)*)", T::Comment},
                  {"\"", "\"", T::String, R::Escapes | R::Lines, "\"", "php-text"}, longApostrophe,
                  {"`", "`", T::String, R::Escapes | R::Lines, "`", "php-text"},
-                 {"<", R"(<<<[ \t]*'(\w+)')", T::String, R::Below | R::Alone, "\\1", "string"},
-                 {"<", R"re(<<<[ \t]*"?(\w+)"?)re", T::String, R::Below | R::Alone, "\\1", "php-text"},
+                 {"<", R"(<<<[ \t]*'(\w+)')", T::String, R::Below | R::Alone | R::Shared, "\\1", "string"},
+                 {"<", R"re(<<<[ \t]*"?(\w+)"?)re", T::String, R::Below | R::Alone | R::Shared, "\\1", "php-text"},
                  {"$", R"(\$this\b)", T::Constant},
                  {"$", R"(\$\w+(?=(?:\[[^\]]*\])*\s*(?:\?\?|[-+*/.%|&^])?=(?![=>])))", T::Key}, variable,
                  {"#", R"(#\[\w+)", T::Keyword}};
@@ -980,7 +981,11 @@ void Languages::addMarkdown() {
         {"[", R"(\[[^\]]+\]:(?=\s))", T::Key, R::First},
         {":", ":{3,}.*", T::Keyword, R::First}};
     const Rule quoted{">", ">", T::Comment, R::First, "", "markdown-quote"};
-    const Rule frontMatter{"-", R"(---\s*$)", T::Comment, R::Top | R::Alone, "---", "yaml"};
+    // Pandoc's can end in ... too.
+    Language front = all["yaml"];
+    front.rules.prepend({".", R"(^\.\.\.\s*$)", T::Comment, R::First | R::Ends});
+    insert("front-matter", front);
+    const Rule frontMatter{"-", R"(---\s*$)", T::Comment, R::Top | R::Alone, "---", "front-matter"};
     const Rule plusMatter{"+", R"(\+\+\+\s*$)", T::Comment, R::Top | R::Alone, "+++", "toml"};
     const auto tags = [](const QString &language) {
         return QVector<Rule>{{"<", R"(</?[A-Za-z][\w:.-]*(?=[^<>]*>))", T::Keyword, 0, ">", language},

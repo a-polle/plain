@@ -81,6 +81,10 @@ kkkkk.
 ......ww.xxxx..wwww......sxxxxxs..ww
 
 
+  - run: |- # with a comment
+....kkk..ww.cccccccccccccccc
+      exit "$1"
+......wwww.sxxs
   - text: >-
 ....kkkk..ww
       not: a key # nor a comment
@@ -155,7 +159,19 @@ cat <<'RAW'
 ....sssssss
 $not
 ssss
+RAWER, RAW!
+sssssssssss
 RAW
+sss
+cat <<ONE - <<'TWO'
+....sssss...sssssss
+it's $x
+sssssxx
+ONE
+sss
+it's $x
+sssssss
+TWO
 sss
 arr+=(a); echo $# $? ${#arr} 2>&1
 kkk............xx.xx.xxxxxxx.n..n
@@ -217,6 +233,16 @@ wwwww.tttt...ttttttttttttttttt.ccc
 ssssssssssssww.....wsssssssss
   SQL
 ..sss
+  same <<~A, <<-"b;"
+.......ssss..sssssss
+    "#{a}
+sssssww.w
+  A
+..s
+    it's
+ssssssss
+  b;
+..ss
   @count = %w[a b].size / 2 / x
 ..kkkkkk...sssssss........n....
   text =~ /["'\/]/i && split(/,/) and 3.times { |s| puts ?a }
@@ -254,6 +280,16 @@ hi $name
 sssxxxxx
 EOT
 sss
+print <<"  E T", <<'.';
+......sssssssss..sssss.
+$x's
+xxss
+  E T
+..sss
+$x's
+ssss
+.
+s
 =pod
 cccc
 docs
@@ -549,6 +585,10 @@ wwwwwww.kkkk.ssssssssw
 ..ww...........ssssss..cccc
 </script><p>
 wwwwwwwwwwww
+<style-guide>it's</style-guide>
+wwwwwwwwwwwww....wwwwwwwwwwwwww
+<STYLE>a { color: red }</STYLE>
+wwwwwww....kkkkk.......wwwwwwww
 <style>a { color: red }</style>
 wwwwwww....kkkkk.......wwwwwwww
 <script type="application/json">{"a": 1}</script>
@@ -653,6 +693,8 @@ ccc
 ccc
 ```
 sss
+~~~ isn't the end
+sssssssssssssssss
 ~~~
 ccc
 <div class="a">hi</div> &nbsp; a < b

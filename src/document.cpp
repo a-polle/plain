@@ -281,8 +281,8 @@ QString Document::commentPrefix() const {
     return Language::named(m_language).comment;
 }
 
-QString Document::commentPrefix(const QTextBlock &line) const {
-    return m_highlighter ? m_highlighter->commentPrefix(line) : commentPrefix();
+QStringList Document::commentPrefixes(const QList<QTextBlock> &lines) const {
+    return m_highlighter ? m_highlighter->commentPrefixes(lines) : QStringList(lines.size(), commentPrefix());
 }
 
 bool Document::modified() const {

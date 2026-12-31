@@ -29,13 +29,14 @@ struct Rule {
         Carried = 1 << 5,   // or only over one that ends in a backslash
         Nests = 1 << 6,     // can hold another of itself, as Rust's comments do
         Pairs = 1 << 7,     // brackets in it come in pairs: ${ {a: 1}.a }
-        Alone = 1 << 8,     // closes at the start of a line: a heredoc, a fence
+        Alone = 1 << 8,     // closes at a line of its own: a heredoc, a fence,
+        Shared = 1 << 15,   // or at the start of one with more on it: PHP's EOT;
         Below = 1 << 9,     // starts on the next line
         Deeper = 1 << 10,   // goes on while lines are indented further: YAML's |
         Outright = 1 << 11, // closes whatever is open in it: </script>
         Ends = 1 << 12,     // closes the region it's found in: />
         Names = 1 << 13,    // the word after it is a name: #define X
-        Paragraph = 1 << 14 // goes on over lines, but not past a blank one
+        Paragraph = 1 << 14, // goes on over lines, but not past a blank one
     };
 
     Rule(const QString &starts, const QString &open, Token token, int how = 0, const QString &close = {},

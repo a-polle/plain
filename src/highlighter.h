@@ -28,8 +28,9 @@ public:
 
     void setLanguage(const QString &language, bool recolor = true);
     void rehighlight();
-    // What Ctrl+/ puts in front of a line, by what the line starts inside of.
-    QString commentPrefix(const QTextBlock &line) const;
+    // What Ctrl+/ puts in front of each of these lines, by what it's inside of:
+    // nothing where there are no comments, or a comment would break it.
+    QStringList commentPrefixes(const QList<QTextBlock> &lines) const;
 
     // The token at each position of the lines in a language, for tests: one
     // character per position, '.' for none, otherwise "csnkwxthber"[token - 1].

@@ -86,21 +86,29 @@ void Editing::toggleComment(int start, int end) {
     QTextDocument *doc = document();
     if (!doc)
         return;
-    QList<QTextBlock> lines;
+    QList<QTextBlock> touched;
     for (const QTextBlock &block : touchedBlocks(doc, start, end))
         if (!block.text().trimmed().isEmpty())
-            lines << block;
-    // The comments of what the first line is in: a script in a page has its own.
-    const QString prefix = lines.isEmpty() ? QString() : m_document->commentPrefix(lines.first());
-    if (prefix.isEmpty())
+            touched << block;
+    // Each with the comments of what it's in: a script in a page has its own.
+    // Where comments have to end, the line is wrapped: /* line */.
+    struct Line {
+        QTextBlock block;
+        QString prefix, close, suffix;
+    };
+    QList<Line> lines;
+    const QStringList prefixes = m_document->commentPrefixes(touched);
+    for (int i = 0; i < touched.size(); ++i) {
+        const QString close = commentEnd(prefixes.at(i));
+        if (!prefixes.at(i).isEmpty())
+            lines.append({touched.at(i), prefixes.at(i), close, close.isEmpty() ? QString() : ' ' + close});
+    }
+    if (lines.isEmpty())
         return;
-    // Where comments have to end, each line is wrapped: /* line */.
-    const QString close = commentEnd(prefix);
-    const QString suffix = close.isEmpty() ? QString() : ' ' + close;
 
     bool allCommented = true;
     int column = INT_MAX;
-    for (const QTextBlock &block : lines) {
+    for (const auto &[block, prefix, close, suffix] : lines) {
         const QString text = block.text();
         const int indent = leadingWhitespace(text);
         column = qMin(column, indent);
@@ -118,7 +126,7 @@ void Editing::toggleComment(int start, int end) {
 
     QTextCursor cursor(doc);
     cursor.beginEditBlock();
-    for (const QTextBlock &block : lines) {
+    for (const auto &[block, prefix, close, suffix] : lines) {
         const QString text = block.text();
         if (allCommented) {
             const int at = leadingWhitespace(text);

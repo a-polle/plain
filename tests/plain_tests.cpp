@@ -2630,9 +2630,65 @@ private slots:
         QVERIFY(open("a.php", "<p>hi</p>\n<?php\nf();\n"));
         QCOMPARE(toggled(0), QString("<!-- <p>hi</p> -->"));
         QCOMPARE(toggled(2), QString("// f();"));
-        // What has no comments is left as it is.
+        // What has no comments is left as it is, wherever it's written.
         QVERIFY(open("a.patch", "+a\n"));
         QCOMPARE(toggled(0), QString("+a"));
+        QVERIFY(open("a.html", "<script type=\"application/json\">\n{ \"a\": \"b\" }\n</script>\n"));
+        QCOMPARE(toggled(1), QString("{ \"a\": \"b\" }"));
+        QVERIFY(open("a.md", "```json\n1\n```\n```\nls\n```\n"));
+        QCOMPARE(toggled(1), QString("1"));
+        QCOMPARE(toggled(4), QString("ls"));
+        // So is what closes something: the rest of the file would be in it.
+        QCOMPARE(toggled(2), QString("```"));
+        QVERIFY(open("a.php", "<?php\nf();\n?>\n"));
+        QCOMPARE(toggled(2), QString("?>"));
+        QVERIFY(open("a.sh", "cat <<EOF\na\nEOF\nx=$(\n  ls\n)\n"));
+        QCOMPARE(toggled(2), QString("EOF"));
+        QCOMPARE(toggled(5), QString("# )"));
+    }
+
+    void commentsEachLineLikeWhatItsIn()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, before);
+        QFETCH(int, first);
+        QFETCH(int, last);
+        QFETCH(QString, after);
+        QTemporaryDir dir;
+        write(dir.filePath(name), before.toUtf8());
+        QTextDocument text;
+        text.documentLayout();
+        Document doc;
+        doc.attachDocument(&text);
+        QVERIFY(doc.open(dir.filePath(name)));
+        Editing editing(&doc);
+        const auto toggle = [&] {
+            const QTextBlock end = text.findBlockByNumber(last);
+            editing.toggleComment(text.findBlockByNumber(first).position(), end.position() + end.length() - 1);
+            return text.toPlainText();
+        };
+        QCOMPARE(toggle(), after);
+        QCOMPARE(toggle(), before);
+    }
+
+    void commentsEachLineLikeWhatItsIn_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<int>("first");
+        QTest::addColumn<int>("last");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("out of a script") << "a.html" << "<script>\nf()\n</script>\n<p>\n" << 1 << 3
+                                         << "<script>\n// f()\n</script>\n<!-- <p> -->\n";
+        // With its tag, a script is only text in the page.
+        QTest::newRow("through a script") << "a.html" << "<p>\n<script>\nf()\n</script>\n<p>\n" << 0 << 4
+                                          << "<!-- <p> -->\n<!-- <script> -->\n<!-- f() -->\n<!-- </script> -->\n<!-- <p> -->\n";
+        QTest::newRow("through a fence") << "a.md" << "```sh\nls\n```\n" << 0 << 2
+                                         << "<!-- ```sh -->\n<!-- ls -->\n<!-- ``` -->\n";
+        QTest::newRow("out of a tag") << "a.tsx" << "return <p>\n  hi\n</p>\nf()\n" << 1 << 3
+                                      << "return <p>\n{/*   hi */}\n</p>\n// f()\n";
+        QTest::newRow("past JSON") << "a.html" << "<script type=\"importmap\">\n{}\n</script>\n<p>\n" << 1 << 3
+                                   << "<script type=\"importmap\">\n{}\n</script>\n<!-- <p> -->\n";
     }
 
     void leavesVeryLongLinesUncolored()
@@ -2665,6 +2721,8 @@ private slots:
         // TOML's ''' has no escapes, its """ does.
         QCOMPARE(Highlighter::tokens("toml", {"a = '''\\''' # b", "a = \"\"\"\\\"\"\" # b"}),
                  QString("k...sssssss.ccc\nk...sssssssssss"));
+        QCOMPARE(Highlighter::tokens("markdown", {"---", "a: b", "...", "a: `b`"}),
+                 QString("ccc\nk...\nccc\n...sss"));
         QCOMPARE(Highlighter::tokens("yaml", {"- name: x#y # z", "  on: true"}),
                  QString("..kkkk......ccc\n..kk..xxxx"));
         QCOMPARE(Highlighter::tokens("conf", {"general {", "    gaps_in = 5 # px", "}"}),

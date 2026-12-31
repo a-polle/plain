@@ -9,6 +9,7 @@
 #include <QTextLayout>
 #include <algorithm>
 #include <functional>
+#include <iterator>
 
 namespace {
 // What a point in a file is inside of, outermost first: the file itself, then
@@ -68,12 +69,7 @@ public:
         : m_text(text), m_size(text.size()), m_regions(*regions), m_emit(emitToken) {}
 
     void run(const Language &file) {
-        m_top = m_regions.isEmpty();
-        if (m_top)
-            m_regions.append({&file, nullptr, {}, 0});
-        m_indent = pastSpace(0);
-        m_end = m_size;
-        closeWholeLines();
+        start(file);
         const QString &lead = m_regions.last().language->lead;
         while (m_lead < m_size && (m_text.at(m_lead).isSpace() || lead.contains(m_text.at(m_lead))))
             ++m_lead;
@@ -95,10 +91,37 @@ public:
             m_regions.resize(r);
             break;
         }
-        m_regions += m_below;
+        // Of two heredocs the first comes first, so it's the one inside.
+        std::copy(m_below.crbegin(), m_below.crend(), std::back_inserter(m_regions));
+    }
+
+    // Leaves only what the line's text is in, for Ctrl+/. True if the text
+    // starts by closing something: ``` or </script>.
+    bool runToText(const Language &file) {
+        if (start(file))
+            return true;
+        i = m_indent;
+        bound();
+        const Region &last = m_regions.constLast();
+        if (m_bounding > 0 && m_end == i)
+            m_regions.resize(m_bounding);
+        else if (!last.close.isEmpty() && !last.is(Rule::Alone) && last.depth == 0 && isAt(last.close))
+            m_regions.removeLast();
+        else
+            return false;
+        return true;
     }
 
 private:
+    bool start(const Language &file) {
+        m_top = m_regions.isEmpty();
+        if (m_top)
+            m_regions.append({&file, nullptr, {}, 0});
+        m_indent = pastSpace(0);
+        m_end = m_size;
+        return closeWholeLines();
+    }
+
     QChar at(qsizetype position) const { return position < m_size ? m_text.at(position) : QChar(); }
     bool isAt(const QString &text) const { return QStringView(m_text).sliced(i).startsWith(text); }
     qsizetype pastSpace(qsizetype from) const {
@@ -146,16 +169,19 @@ private:
     }
 
     // Heredocs and fences end at a line of their own, a YAML block at a line
-    // that isn't as far in, and a paragraph at a blank one.
-    void closeWholeLines() {
+    // that isn't as far in, and a paragraph at a blank one. True if there's
+    // nothing more to the line.
+    bool closeWholeLines() {
         for (int r = 1; r < m_regions.size(); ++r) {
             const Region region = m_regions.at(r);
             const bool blank = m_indent == m_size;
             if (blank ? region.is(Rule::Paragraph) : region.is(Rule::Deeper) && m_indent <= region.depth) {
                 m_regions.resize(r);
-                return;
+                return false;
             }
-            if (!region.is(Rule::Alone))
+            // Of two heredocs, the second waits for the first to end.
+            const bool waits = region.is(Rule::Below) && r + 1 < m_regions.size() && m_regions.at(r + 1).is(Rule::Below);
+            if (!region.is(Rule::Alone) || waits)
                 continue;
             qsizetype from = m_indent;
             while (from < m_size && m_text.at(from) == '>') // a fence in a quote
@@ -163,15 +189,17 @@ private:
             if (!QStringView(m_text).sliced(from).startsWith(region.close))
                 continue;
             qsizetype end = from + region.close.size();
-            while (end < m_size && m_text.at(end) == region.close.back())
+            const QChar last = region.close.back();
+            while ((last == '`' || last == '~') && at(end) == last) // a fence can be longer than it has to
                 ++end;
-            if (at(end).isLetterOrNumber() || at(end) == '_')
+            if (region.is(Rule::Shared) ? at(end).isLetterOrNumber() || at(end) == '_' : pastSpace(end) < m_size)
                 continue;
             m_regions.resize(r);
             i = m_done = m_indent;
             take(end, region.rule->token);
-            return;
+            return true;
         }
+        return false;
     }
 
     // What </script> or %> ends, it ends inside a string too. So the outermost
@@ -234,6 +262,7 @@ private:
     bool opens(const Rule &rule) const {
         return (!(rule.how & Rule::First) || i == m_indent || i == m_lead)
             && (!(rule.how & Rule::Top) || (m_top && i == 0))
+            && (!(rule.how & Rule::Ends) || m_regions.size() > 1)
             && (!(rule.how & Rule::Value) || !isValue(m_last));
     }
     static bool isValue(QChar c) { return c.isLetterOrNumber() || QStringView(u"_)]}\"'`$").contains(c); }
@@ -491,6 +520,28 @@ int scan(const Language &language, const QString &text, int state, const Emit &e
     }
     return endings.number(regions);
 }
+
+// The comments of what's innermost. JSON has none, not those of the page it's
+// in, and neither has a fence in a language Plain doesn't know. A string has
+// those of what it's in.
+QString commentIn(const Regions &regions) {
+    for (auto region = regions.crbegin(); region != regions.crend(); ++region) {
+        const QString inside = region->rule ? region->rule->inside : QString();
+        if (!region->language->comment.isEmpty() || inside == "\\2" || (!inside.isEmpty() && Language::isKnown(inside)))
+            return region->language->comment;
+    }
+    return {};
+}
+
+// Keeps as much of the first as the second has too, however many brackets are
+// open in it by then.
+void keepShared(Regions *regions, const Regions &others) {
+    const auto same = [](const Region &a, const Region &b) {
+        return a.language == b.language && a.rule == b.rule && a.close == b.close;
+    };
+    const auto end = std::mismatch(regions->begin(), regions->end(), others.begin(), others.end(), same).first;
+    regions->erase(end, regions->end());
+}
 }
 
 Highlighter::Highlighter(QTextDocument *document, Theme *theme)
@@ -524,12 +575,32 @@ void Highlighter::rehighlight() {
     highlight(0, m_document->characterCount());
 }
 
-QString Highlighter::commentPrefix(const QTextBlock &line) const {
-    const Regions regions = Endings::known().all.value(qMax(0, line.previous().userState()));
-    for (auto region = regions.crbegin(); region != regions.crend(); ++region)
-        if (!region->language->comment.isEmpty())
-            return region->language->comment;
-    return Language::named(m_language).comment;
+QStringList Highlighter::commentPrefixes(const QList<QTextBlock> &lines) const {
+    const Language &file = Language::named(m_language);
+    QStringList prefixes;
+    // What the first line is in, and then only as much of that as the next are
+    // in too. A script whose tag is among the lines is commented as the tag
+    // is, since it's no script without it.
+    Regions around;
+    for (const QTextBlock &line : lines) {
+        const QString text = line.text();
+        Regions regions = Endings::known().all.value(qMax(0, line.previous().userState()));
+        if (regions.isEmpty())
+            regions.append({&file, nullptr, {}, 0});
+        if (prefixes.isEmpty())
+            around = regions;
+        else
+            keepShared(&around, regions);
+        const Regions before = around;
+        const bool closes = LineScan(text, &regions, [](auto...) {}).runToText(file);
+        keepShared(&around, regions);
+        // What closes something from further up has to stay, or all that comes
+        // after would be in it.
+        const bool stays = closes && around.size() < before.size()
+            && (before.at(around.size()).is(Rule::Alone | Rule::Outright) || commentIn(before) != commentIn(around));
+        prefixes << (stays ? QString() : commentIn(around));
+    }
+    return prefixes;
 }
 
 // Colors the blocks from `from` to `to`, and on past them while the state a
