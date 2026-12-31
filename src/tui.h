@@ -98,7 +98,7 @@ private:
         QTextCursor at;
         int revision;      // of the text it was asked for in
         bool late = false; // nothing came for it, though it still may
-        std::optional<Vim::Request> put; // what Vim asked it for
+        bool put = false;  // by Vim, which knows where
     };
     struct Banner {
         QString message;
@@ -186,7 +186,8 @@ private:
     // The text with the keys, or nothing.
     QTextCursor *typing();
 
-    void take(const QList<TerminalEvent> &events);
+    void take(QList<TerminalEvent> events);
+    bool waits() const;
     void handle(const TerminalEvent &event);
     void key(const TerminalEvent &key);
     bool shortcut(const TerminalEvent &key);
@@ -282,6 +283,8 @@ private:
     QString m_copied;
     QList<Paste> m_pastes;
     bool m_pasteAnswered = false;
+    // With Vim's keys, what was pressed meanwhile.
+    QList<TerminalEvent> m_later;
 
     TerminalInput m_input;
     QTimer m_patience;

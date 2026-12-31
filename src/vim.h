@@ -6,6 +6,7 @@
 #include <QTextCursor>
 #include <QVector>
 #include <functional>
+#include <optional>
 
 class Document;
 class Editing;
@@ -36,25 +37,6 @@ class Vim : public QObject {
     Q_PROPERTY(int position READ position NOTIFY changed)
 
 public:
-    // 2"+d3w is {'+', 6, "d", "w"}.
-    struct Command {
-        QChar store;
-        int count = 0;     // none, if 0
-        QString operation;
-        QString name;      // a motion, a text object, or what it does
-        QString argument;  // what f looks for, or r puts: a character
-        bool lines = false;  // dd
-    };
-    // A p for what the clipboard has, and all it takes to do it once that's
-    // here, which in a terminal can be a while later.
-    struct Request {
-        Command command;
-        QTextCursor place;    // where the cursor was, or what it goes over
-        bool over = false;
-        bool lines = false;   // whole ones
-        int revision = 0;     // of the text it was asked for in
-    };
-
     Vim(Document *document, Editing *editing, QObject *parent = nullptr);
 
     bool on() const { return m_on; }
@@ -84,8 +66,9 @@ public:
     // What's typed after a colon, and what's wrong with it, if anything is.
     Q_INVOKABLE void command(const QString &line);
     Q_INVOKABLE QString problemWith(const QString &line) const;
-    // What the clipboard has, for a request.
-    void paste(const Request &request, QString text);
+    // What the clipboard has, for the p that asked for it. A terminal can take
+    // a while to say: then it's only put if nothing's been done since.
+    void paste(QString text);
 
 signals:
     void changed();
@@ -98,7 +81,7 @@ signals:
     void closeRequested();
     void saveAndCloseRequested(bool unmodified);  // also when there's nothing to save
     void discardRequested();
-    void pasteRequested(const Vim::Request &request);
+    void pasteRequested();
     void scrollRequested(int lines);
     void placeRequested(double share);   // the cursor's line, at the top is 0
     void copied(const QString &text);
@@ -110,6 +93,24 @@ private:
     enum class Mode { Normal, Insert, Visual, Lines };
     enum class Parsed { Partly, Fully, Wrong };
 
+    // 2"+d3w is {'+', 6, "d", "w"}.
+    struct Command {
+        QChar store;
+        int count = 0;     // none, if 0
+        QString operation;
+        QString name;      // a motion, a text object, or what it does
+        QString argument;  // what f looks for, or r puts: a character
+        bool lines = false;  // dd
+    };
+    // A p, for as long as it waits for what was copied elsewhere.
+    struct Asked {
+        Command command;
+        int from = 0;         // the cursor, or what it goes over
+        int to = 0;
+        bool over = false;
+        bool lines = false;   // whole ones
+        int revision = 0;     // of the text then
+    };
     // Where a motion goes, or what a text object is.
     struct Target {
         enum Kind { Before, On, Lines };  // whether it takes the character it ends at
@@ -182,8 +183,7 @@ private:
     QString between(int from, int to) const;
     int removeLines(int first, int last);
     static int within(int times, qsizetype size);
-    bool asks(const Command &command) const;
-    QTextCursor cursorAt(int anchor, int position) const;
+    bool ask(const Asked &put);
     void put(const Command &command, Store what);
     void putOver(const Command &command, Store what, int from, int to, bool lines);
     void join(int from, int lines);
@@ -217,6 +217,7 @@ private:
     int m_lastShown = 1;
 
     Store m_store;
+    std::optional<Asked> m_asked;
     Change m_last;
     bool m_repeating = false;
     Session m_session;

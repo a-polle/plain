@@ -157,7 +157,7 @@ int main(int argc, char *argv[]) {
     Launcher launcher;
     Vim vim(&document, &editing);
     QObject::connect(&vim, &Vim::copied, [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
-    QObject::connect(&vim, &Vim::pasteRequested, [&vim](const Vim::Request &request) { vim.paste(request, QGuiApplication::clipboard()->text()); });
+    QObject::connect(&vim, &Vim::pasteRequested, [&vim] { vim.paste(QGuiApplication::clipboard()->text()); });
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

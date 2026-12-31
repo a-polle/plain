@@ -475,9 +475,7 @@ bool Vim::runPlain(const Command &command) {
         other.lines = true;
         run(other);
     } else if (name == "p" || name == "P") {
-        if (asks(command))
-            emit pasteRequested({command, cursorAt(m_cursor, m_cursor), false, false, text()->revision()});
-        else
+        if (!ask({command, m_cursor, m_cursor}))
             put(command, m_store);
         m_last = {command, {}};
     } else if (name == "J") {
@@ -594,9 +592,7 @@ void Vim::runSelecting(const Command &command) {
         to = lines ? endOf(to) : at(to) == '\n' && to < end() ? to + 1 : next(to);
         // Nothing goes until there's something to put there.
         go(from);
-        if (asks(command))
-            emit pasteRequested({command, cursorAt(from, to), true, lines, text()->revision()});
-        else
+        if (!ask({command, from, to, true, lines}))
             putOver(command, m_store, from, to, lines);
         return;
     }
@@ -1322,16 +1318,14 @@ int Vim::removeLines(int first, int last) {
     return qMin(first, lastLine().blockNumber());
 }
 
-// Asked to, or for want of anything kept here, it's what was copied elsewhere.
-bool Vim::asks(const Command &command) const {
-    return command.store == '+' || command.store == '*' || (m_store.text.isEmpty() && !m_store.lines);
-}
-
-QTextCursor Vim::cursorAt(int anchor, int position) const {
-    QTextCursor cursor(text());
-    cursor.setPosition(anchor);
-    cursor.setPosition(position, QTextCursor::KeepAnchor);
-    return cursor;
+// Told to, or for want of anything kept here, it's what was copied elsewhere.
+bool Vim::ask(const Asked &put) {
+    if (put.command.store != '+' && put.command.store != '*' && (!m_store.text.isEmpty() || m_store.lines))
+        return false;
+    m_asked = put;
+    m_asked->revision = text()->revision();
+    emit pasteRequested();
+    return true;
 }
 
 void Vim::put(const Command &command, Store what) {
@@ -1365,37 +1359,19 @@ void Vim::putOver(const Command &command, Store what, int from, int to, bool lin
     go(what.lines || lines ? firstText(start) : text.contains('\n') ? start : qMax(start, previous(stop)));
 }
 
-void Vim::paste(const Request &request, QString text) {
+void Vim::paste(QString text) {
+    const std::optional<Asked> asked = std::exchange(m_asked, std::nullopt);
+    if (!asked || text.isEmpty() || !m_on || m_mode != Mode::Normal || !m_typed.isEmpty() || m_cursor != settled(asked->from)
+        || asked->revision != this->text()->revision() || !m_document->editable())
+        return;
     // What ends like a line is one, as Vim takes it.
     text.replace("\r\n", "\n").replace('\r', '\n');
-    const bool lines = text.endsWith('\n');
-    if (!m_on || text.isEmpty() || request.place.isNull() || !m_document->editable())
-        return;
+    const bool lines = text.endsWith('\n'), was = std::exchange(m_busy, true);
     const Store what{lines ? text.chopped(1) : text, lines};
-    const bool was = std::exchange(m_busy, true), selecting = m_mode == Mode::Visual || m_mode == Mode::Lines;
-    const int from = request.place.selectionStart(), there = settled(from), steps = this->text()->availableUndoSteps();
-    // Much can have been done since. It goes there all the same, though over
-    // what was selected only if the text is as it was then, and the cursor stays
-    // where it went.
-    const bool stayed = m_mode == Mode::Normal && m_cursor == there;
-    const QTextCursor now = cursorAt(selecting ? m_anchor : m_cursor, m_cursor);
-    Command command = request.command;
-    m_cursor = there;
-    if (request.over && request.revision == this->text()->revision()) {
-        putOver(command, what, from, request.place.selectionEnd(), request.lines);
-    } else {
-        if (request.over)
-            command.name = "P";
-        put(command, what);
-    }
-    if (!stayed) {
-        m_anchor = now.anchor();
-        go(now.position());
-        if (selecting)
-            show();
-    }
+    const int steps = this->text()->availableUndoSteps();
+    asked->over ? putOver(asked->command, what, asked->from, asked->to, asked->lines) : put(asked->command, what);
     if (!was)
-        group(steps, from);
+        group(steps, asked->from);
     m_busy = was;
 }
 
@@ -1468,13 +1444,8 @@ void Vim::insert(int position, int count) {
 
 // What a period types again: what's been typed in one place.
 void Vim::typedInto(int from, int removed, int added) {
-    const bool before = from + removed <= m_session.from;
     if (from >= m_session.from && from + removed <= m_session.to) {
         m_session.to += added - removed;
-    } else if (m_busy && (before || from >= m_session.to)) {
-        // A p whose text only comes now, which isn't typed.
-        m_session.from += before ? added - removed : 0;
-        m_session.to += before ? added - removed : 0;
     } else if (added == 0 && from + removed >= m_session.from && from + removed <= m_session.to) {
         // Backspace, past where it began.
         m_session.from = from;

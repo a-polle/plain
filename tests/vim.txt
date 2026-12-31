@@ -114,6 +114,10 @@ one two\n|two
 one two\n|one
 one |two\none
 
+/two<CR>gg/<CR>
+|one\ntwo\nthree
+one\n|two\nthree
+
 /TW<CR>N
 one two\ntwo |one
 one two\n|two one

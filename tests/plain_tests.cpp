@@ -2792,7 +2792,7 @@ private slots:
         QTest::newRow("twice") << "2p" << "xy" << "axyx|yb\\ncd\\n";
         // What ends like a line is one, as another Plain or Vim yanks it.
         QTest::newRow("a line") << "p" << "xy\n" << "ab\\n|xy\\ncd\\n";
-        QTest::newRow("lines, as Windows ends them") << "P" << "x\r\ny\r\n" << "|x\\ny\\nab\\ncd\\n";
+        QTest::newRow("lines, as Windows ends them") << "p" << "x\r\ny\r\n" << "ab\\n|x\\ny\\ncd\\n";
         QTest::newRow("over a word") << "vlp" << "xy" << "x|y\\ncd\\n";
         QTest::newRow("over a line") << "Vp" << "xy\n" << "|xy\\ncd\\n";
         // With nothing there, nothing goes.
@@ -2808,49 +2808,37 @@ private slots:
         QFETCH(QString, copied);
         QFETCH(QString, after);
         VimText plain("ab\ncd\n");
-        connect(&plain.vim, &Vim::pasteRequested, &plain.text, [&](const Vim::Request &request) { plain.vim.paste(request, copied); });
+        connect(&plain.vim, &Vim::pasteRequested, &plain.text, [&] { plain.vim.paste(copied); });
         plain.type(keys);
         QCOMPARE(plain.shown(), after);
         QCOMPARE(plain.vim.mode(), "NORMAL");
     }
 
-    // A terminal takes a while to say what it has. That goes where it was asked
-    // for, and what's been done since stays as it is.
-    void vimPutsItWhereItWasAskedFor_data()
+    // A terminal that asks its user first can answer long after. By then it's
+    // only put if nothing's been done since.
+    void vimPutsNothingAnymoreAfterSomethingElse_data()
     {
         QTest::addColumn<QString>("keys");
-        QTest::addColumn<QString>("copied");
-        QTest::addColumn<QString>("then");
         QTest::addColumn<QString>("after");
-        QTest::newRow("nothing since") << "p" << "xy" << "" << "ax|yb\\ncd\\n";
-        QTest::newRow("moved") << "pj" << "xy" << "x" << "axyb\\n|d\\n";
-        QTest::newRow("a line, below one that changed") << "px" << "xy\n" << "" << "b\\n|xy\\ncd\\n";
-        QTest::newRow("a line, below one that's gone") << "jpdd" << "xy\n" << "" << "|ab\\nxy\\n";
-        QTest::newRow("a line, twice") << "pp" << "xy\n" << "" << "ab\\nxy\\n|xy\\ncd\\n";
-        QTest::newRow("over a word that changed") << "vlpx" << "xy" << "" << "x|yb\\ncd\\n";
-        QTest::newRow("selecting") << "Plvj" << "xy" << "d" << "xy|a\\n";
-        QTest::newRow("typing") << "PA12" << "xy" << "34<Esc>j." << "xyab1234\\ncd123|4\\n";
-        QTest::newRow("typing above it") << "jPkA12" << "xy" << "34<Esc>j." << "ab1234\\nxycd123|4\\n";
+        QTest::newRow("nothing since") << "p" << "ax|yb\\ncd\\n";
+        QTest::newRow("nothing since, over a word") << "vlp" << "x|y\\ncd\\n";
+        QTest::newRow("moved") << "pj" << "ab\\n|cd\\n";
+        QTest::newRow("changed") << "px" << "|b\\ncd\\n";
+        QTest::newRow("changed and undone") << "pxu" << "|ab\\ncd\\n";
+        QTest::newRow("typing") << "pi" << "|ab\\ncd\\n";
+        QTest::newRow("selecting") << "pv" << "a|b\\ncd\\n";
+        QTest::newRow("half a command") << "p2" << "|ab\\ncd\\n";
     }
 
-    void vimPutsItWhereItWasAskedFor()
+    void vimPutsNothingAnymoreAfterSomethingElse()
     {
         QFETCH(QString, keys);
-        QFETCH(QString, copied);
-        QFETCH(QString, then);
         QFETCH(QString, after);
         VimText plain("ab\ncd\n");
-        QList<Vim::Request> requests;
-        connect(&plain.vim, &Vim::pasteRequested, &plain.text, [&](const Vim::Request &request) { requests << request; });
         plain.type(keys);
-        const QString selected = plain.cursor.selectedText();
-        for (const Vim::Request &request : std::as_const(requests)) {
-            plain.vim.paste(request, copied);
-            if (plain.vim.block() >= 0)
-                plain.place();
-        }
-        QCOMPARE(plain.cursor.selectedText(), selected);
-        plain.type(then);
+        plain.vim.paste("xy");
+        if (plain.vim.mode() == "NORMAL")
+            plain.place();
         QCOMPARE(plain.shown(), after);
     }
 
@@ -3060,6 +3048,9 @@ private slots:
         typed.vim.moved(typed.cursor.position(), typed.cursor.position());
         typed.type("<Esc>");
         QVERIFY(typed.text.characterCount() < 6000000);
+        VimText indented("a\n");
+        indented.type("V99999>");
+        QVERIFY(indented.text.characterCount() < 1000);
         VimText counted("one two three\nfour\n");
         counted.type("50000d50000w");
         QCOMPARE(counted.text.toPlainText(), "\n");
@@ -3109,7 +3100,7 @@ private slots:
         const auto text = [&] { return area->property("text").toString(); };
         const auto at = [&] { return area->property("cursorPosition").toInt(); };
         connect(&plain.vim, &Vim::copied, this, [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
-        connect(&plain.vim, &Vim::pasteRequested, this, [&](const Vim::Request &request) { plain.vim.paste(request, QGuiApplication::clipboard()->text()); });
+        connect(&plain.vim, &Vim::pasteRequested, this, [&] { plain.vim.paste(QGuiApplication::clipboard()->text()); });
 
         // Off until it's asked for.
         QVERIFY(!mode->property("visible").toBool() && !block->property("visible").toBool());

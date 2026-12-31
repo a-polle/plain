@@ -1706,19 +1706,46 @@ private slots:
         QCOMPARE(plain.text(), "axyb\nline\ncd\n");
         plain.send(has("new"));
         QCOMPARE(plain.text(), "axyb\nnew\ncd\n");
-        // Gone elsewhere or typing by then, that's not disturbed.
-        plain.send({"\"+p", "j", has("1")});
-        QCOMPARE(plain.text(), "axyb\nnew1\ncd\n");
-        QCOMPARE(plain.terminal.cursor.y(), plain.terminal.find("cd").y());
-        plain.send({"k", "0", "\"+P", "A", "2", has("3"), "4", Escape});
-        QCOMPARE(plain.text(), "axyb\n3new124\ncd\n");
-        plain.send({"j", "0", "\"+P", "v", has("56")});
-        plain.send("d");
-        QCOMPARE(plain.text(), "axyb\n3new124\n56d\n");
-        // With nothing yanked and a terminal that won't say, nothing goes.
-        Plain other("b.txt", "one two\n");
-        other.start().send({"\x1b[?62c", alt('v'), "v", "e", "p", "\x1b[?62c"});
-        QCOMPARE(other.text(), "one two\n");
+        // What's pressed meanwhile waits for that, as it depends on where it
+        // leaves the cursor.
+        plain.send({"\"+p", "x", "i", "12", Escape});
+        QCOMPARE(plain.text(), "axyb\nnew\ncd\n");
+        plain.send(has("345"));
+        QCOMPARE(plain.text(), "axyb\nnew3124\ncd\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("new3124") + QPoint(5, 0));
+        plain.send({"\"+p", "\"+p"});
+        plain.click(plain.terminal.find("cd"));
+        plain.send({has("5"), has("6")});
+        QCOMPARE(plain.text(), "axyb\nnew312564\ncd\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("cd"));
+        // The same for Plain's own.
+        plain.send({ctrl('v'), "x", has("78")});
+        QCOMPARE(plain.text(), "axyb\nnew312564\n78d\n");
+        // However many come at a time, it's on a character after each.
+        plain.send("0D" + ctrl('v') + has("12") + ctrl('v') + has("3"));
+        QCOMPARE(plain.text(), "axyb\nnew312564\n132\n");
+    }
+
+    // Nothing's held up by a terminal that won't say.
+    void vimGoesOnWithoutAnAnswer()
+    {
+        for (const bool answers : {true, false}) {
+            Plain plain("a.txt", "one two\n");
+            plain.start().send({"\x1b[?62c", alt('v'), "v", "e", "p", "w", "x"});
+            QCOMPARE(plain.text(), "one two\n");
+            if (answers)
+                plain.send("\x1b[?62c");
+            QTRY_COMPARE_WITH_TIMEOUT(plain.text(), "one wo\n", 3000);
+            // Too late now.
+            plain.send("\x1b]52;c;aGk=\x1b\\");
+            QCOMPARE(plain.text(), "one wo\n");
+            QCOMPARE(plain.terminal.cursor, plain.terminal.find("wo"));
+            // One that asks its user first can, if they did nothing else.
+            plain.send({"\"+p", "\x1b[?62c"});
+            QCOMPARE(plain.text(), "one wo\n");
+            plain.send("\x1b]52;c;aGk=\x1b\\");
+            QCOMPARE(plain.text(), "one whio\n");
+        }
     }
 
     // Most terminals send Escape and a letter the way they send Alt and it.

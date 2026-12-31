@@ -41,11 +41,11 @@ Tui::Tui(Theme *theme, Document *document, Editing *editing, FileTree *files, QO
     });
     connect(&m_vim, &Vim::scrollRequested, this, [this](int lines) { m_text.scroll({0, lines}); });
     connect(&m_vim, &Vim::placeRequested, &m_text, &TextPane::place);
-    connect(&m_vim, &Vim::pasteRequested, this, [this](const Vim::Request &request) {
+    connect(&m_vim, &Vim::pasteRequested, this, [this] {
         if (m_console)
-            m_vim.paste(request, m_copied);
+            m_vim.paste(m_copied);
         else
-            askFor({request.place, 0, false, request});
+            askFor({{}, 0, false, true});
     });
 
     for (QTimer *timer : {&m_painter, &m_patience, &m_waiting, &m_recount, &m_typingPause})
@@ -67,6 +67,7 @@ Tui::Tui(Theme *theme, Document *document, Editing *editing, FileTree *files, QO
             insert(m_pastes.takeFirst(), m_copied);
         for (Paste &paste : m_pastes)
             paste.late = true;
+        take(std::exchange(m_later, {}));
         refresh();
     });
 
@@ -938,7 +939,7 @@ void Tui::paste() {
         insert(*at, m_copied);
         return;
     }
-    askFor({*at, at->document()->revision(), false, {}});
+    askFor({*at, at->document()->revision()});
 }
 
 void Tui::askFor(const Paste &paste) {
@@ -972,7 +973,7 @@ void Tui::insert(QTextCursor at, QString text) {
 
 void Tui::insert(const Paste &paste, const QString &text) {
     if (paste.put) {
-        m_vim.paste(*paste.put, text);
+        m_vim.paste(text);
         if (m_vim.block() >= 0)
             place();
         return;
@@ -1021,22 +1022,38 @@ void Tui::edited() {
 
 void Tui::input(const QByteArray &bytes) { take(m_input.read(bytes)); }
 
-void Tui::take(const QList<TerminalEvent> &events) {
+// What a key does with Vim's depends on what those before it did, and that can
+// take what the terminal has and hasn't said yet.
+bool Tui::waits() const {
+    return m_vim.on() && m_waiting.isActive() && std::any_of(m_pastes.begin(), m_pastes.end(), [](const Paste &paste) { return !paste.late; });
+}
+
+void Tui::take(QList<TerminalEvent> events) {
+    const bool any = !events.isEmpty();
     bool drawn = !m_painter.isActive();
-    for (const TerminalEvent &event : events) {
+    while (!events.isEmpty()) {
+        const TerminalEvent event = events.takeFirst();
+        if ((event.kind == TerminalEvent::Key || event.kind == TerminalEvent::Paste || event.isMouse()) && waits()) {
+            m_later << event;
+            continue;
+        }
         // Several can come at once, and what's drawn wait for the last. The
         // mouse still has to find things where those before it put them.
         if (event.isMouse() && !drawn)
             m_spots = draw().spots;
         handle(event);
         arrange();
+        // Before the next one, which can come before anything's drawn.
+        follow();
         drawn = false;
+        if (!m_later.isEmpty() && !waits())
+            events = std::exchange(m_later, {}) + events;
     }
     if (const int patience = m_input.patience())
         m_patience.start(patience);
     else
         m_patience.stop();
-    if (!events.isEmpty())
+    if (any)
         refresh();
 }
 
