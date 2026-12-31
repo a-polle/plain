@@ -90,7 +90,7 @@ public:
     // the visible lines of a long text: loaded behind its back, every
     // keystroke in a 10,000-line file redrew all of it (57 ms instead of 1).
     Q_INVOKABLE void attach(QQuickItem *textEdit);
-    // Tests without a TextEdit hand over a bare document.
+    // A terminal has no TextEdit, only a document; nor do some tests.
     void attachDocument(QTextDocument *document);
     QTextDocument *textDocument() const { return m_document; }
 

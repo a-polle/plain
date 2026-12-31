@@ -51,6 +51,14 @@ target_link_libraries(plain_tests PRIVATE plain_core Qt6::Test)
 add_test(NAME plain_tests COMMAND plain_tests)
 set_tests_properties(plain_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+# Plain in a terminal, some of them running the program itself in one.
+add_executable(plain_tui_tests tests/tui_tests.cpp)
+target_link_libraries(plain_tui_tests PRIVATE plain_core Qt6::Test)
+target_compile_definitions(plain_tui_tests PRIVATE PLAIN_BINARY="$<TARGET_FILE:plain>")
+add_dependencies(plain_tui_tests plain)
+add_test(NAME plain_tui_tests COMMAND plain_tui_tests)
+set_tests_properties(plain_tui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
 # --help and --version answer without a display, as on a TTY or over SSH.
 add_test(NAME plain_version_without_display
   COMMAND ${CMAKE_COMMAND} -E env --unset=QT_QPA_PLATFORM --unset=WAYLAND_DISPLAY --unset=DISPLAY

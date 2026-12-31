@@ -70,6 +70,14 @@ public:
     };
     static Palette readPalette(const QString &path);
 
+    // The colors a terminal says it has, numbered as TerminalEvent does, for
+    // Plain to look like it. Over SSH its theme is another machine's, which
+    // this one's files know nothing about.
+    void followTerminal(const QHash<int, QRgb> &colors);
+    static Palette terminalPalette(const QHash<int, QRgb> &colors);
+    // Whether there's an Omarchy theme on this machine.
+    bool installed() const { return m_installed; }
+
 signals:
     void changed();
 
@@ -84,6 +92,8 @@ private:
     QDateTime m_fontConfigTime;
     QString m_fontFamily = "monospace";
     QHash<QString, QColor> m_colors;
+    Palette m_terminal;
+    bool m_installed = false;
     int m_textSize = 12;
     bool m_light = false;
     QFileSystemWatcher m_watcher;
