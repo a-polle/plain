@@ -114,6 +114,10 @@ one two\n|two
 one two\n|one
 one |two\none
 
+/two<CR>gg/<CR>
+|one\ntwo\nthree
+one\n|two\nthree
+
 /TW<CR>N
 one two\ntwo |one
 one two\n|two one
@@ -421,6 +425,18 @@ o|ne\ntwo\nthree
 yyjVp
 one\nt|wo\nthree
 one\ntwo\n|two
+
+yyjviwp
+  |one two\n  three four\nfive
+  one two\n  \n  |one two\n four\nfive
+
+yyjviwP
+  |one two\n  three four\nfive
+  one two\n  \n  |one two\n four\nfive
+
+yiwjVp
+  |one two\n  three four\nfive
+  one two\n|one\nfive
 
 vU
 one |two

@@ -2718,6 +2718,9 @@ private slots:
         const int position = int(content.indexOf('|'));
         // With a final newline as files have it, and without.
         for (const char *end : {"\n", ""}) {
+            // An empty last line is a line only with a newline of its own.
+            if (!*end && after.endsWith("\\n|"))
+                continue;
             VimText plain(content.left(position) + content.mid(position + 1) + end, position);
             plain.type(keys);
             QCOMPARE(plain.shown(), after + (*end ? "\\n" : ""));
@@ -2775,16 +2778,123 @@ private slots:
         plain.type("p");
         QCOMPARE(plain.shown(), "\\n|wo\\n");
 
-        // With nothing to put back, or asked to, it's what was copied elsewhere,
-        // which the view pastes.
-        for (const char *keys : {"p", "yl\"+p"}) {
-            VimText other("ab\n");
-            int at = -1;
-            connect(&other.vim, &Vim::pasteRequested, &other.text, [&](int position) { at = position; });
-            other.type(keys);
-            QCOMPARE(at, 1);
-            QCOMPARE(other.text.toPlainText(), "ab\n");
+    }
+
+    // With nothing kept to put, or asked to, it's what was copied elsewhere.
+    void vimPutsWhatTheClipboardHas_data()
+    {
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("copied");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("after") << "p" << "xy" << "ax|yb\\ncd\\n";
+        QTest::newRow("before") << "P" << "xy" << "x|yab\\ncd\\n";
+        QTest::newRow("asked to") << "yl\"+p" << "xy" << "ax|yb\\ncd\\n";
+        QTest::newRow("twice") << "2p" << "xy" << "axyx|yb\\ncd\\n";
+        // What ends like a line is one, as another Plain or Vim yanks it.
+        QTest::newRow("a line") << "p" << "xy\n" << "ab\\n|xy\\ncd\\n";
+        QTest::newRow("lines, as Windows ends them") << "p" << "x\r\ny\r\n" << "ab\\n|x\\ny\\ncd\\n";
+        QTest::newRow("over a word") << "vlp" << "xy" << "x|y\\ncd\\n";
+        QTest::newRow("over a line") << "Vp" << "xy\n" << "|xy\\ncd\\n";
+        // With nothing there, nothing goes.
+        QTest::newRow("nothing") << "p" << "" << "|ab\\ncd\\n";
+        QTest::newRow("nothing over a word") << "vlp" << "" << "|ab\\ncd\\n";
+        QTest::newRow("nothing over a line") << "Vp" << "" << "|ab\\ncd\\n";
+        QTest::newRow("an empty line that was yanked") << "o<Esc>yykVp" << "xy" << "|\\n\\ncd\\n";
+    }
+
+    void vimPutsWhatTheClipboardHas()
+    {
+        QFETCH(QString, keys);
+        QFETCH(QString, copied);
+        QFETCH(QString, after);
+        VimText plain("ab\ncd\n");
+        connect(&plain.vim, &Vim::pasteRequested, &plain.text, [&] { plain.vim.paste(copied); });
+        plain.type(keys);
+        QCOMPARE(plain.shown(), after);
+        QCOMPARE(plain.vim.mode(), "NORMAL");
+    }
+
+    // A terminal that asks its user first can answer long after. By then it's
+    // only put if nothing's been done since.
+    void vimPutsNothingAnymoreAfterSomethingElse_data()
+    {
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("nothing since") << "p" << "ax|yb\\ncd\\n";
+        QTest::newRow("nothing since, over a word") << "vlp" << "x|y\\ncd\\n";
+        QTest::newRow("moved") << "pj" << "ab\\n|cd\\n";
+        QTest::newRow("changed") << "px" << "|b\\ncd\\n";
+        QTest::newRow("changed and undone") << "pxu" << "|ab\\ncd\\n";
+        QTest::newRow("typing") << "pi" << "|ab\\ncd\\n";
+        QTest::newRow("selecting") << "pv" << "a|b\\ncd\\n";
+        QTest::newRow("half a command") << "p2" << "|ab\\ncd\\n";
+    }
+
+    void vimPutsNothingAnymoreAfterSomethingElse()
+    {
+        QFETCH(QString, keys);
+        QFETCH(QString, after);
+        VimText plain("ab\ncd\n");
+        plain.type(keys);
+        plain.vim.paste("xy");
+        if (plain.vim.mode() == "NORMAL")
+            plain.place();
+        QCOMPARE(plain.shown(), after);
+    }
+
+    // The empty line after the last newline is the view's, not Vim's. From there
+    // } never came back.
+    void vimStaysOnTheLinesThereAre()
+    {
+        for (const char *keys : {"}", "{", "2}", "w", "e", "j", "+", "l", " ", "%", "dd", "x", "D", "J", "dw", "d}", "yyp", ">>", "~", "*", "n", "vd", "Vd", "ip"}) {
+            VimText plain("one\ntwo\n", 5);
+            plain.vim.moved(5, 5);
+            plain.vim.moved(8, 8);
+            QCOMPARE(plain.vim.position(), 5);  // its column on the last line
+            plain.cursor.setPosition(5);
+            plain.type(keys);
+            QVERIFY(plain.text.toPlainText().startsWith("one\n"));
+            QVERIFY2(plain.vim.position() < plain.text.characterCount(), keys);
         }
+        // Down from the last line stays there, and typing can still be below it.
+        VimText plain("one\n", 1);
+        plain.vim.moved(1, 1);
+        plain.vim.moved(4, 4);
+        QCOMPARE(plain.vim.position(), 1);
+        plain.type("i");
+        plain.cursor.setPosition(4);
+        plain.vim.moved(4, 4);
+        plain.type("two<Esc>");
+        QCOMPARE(plain.text.toPlainText(), "one\ntwo");
+        // Escape there, with nothing typed, is back on a line.
+        VimText other("one\n");
+        other.type("i");
+        other.cursor.setPosition(4);
+        other.vim.moved(4, 4);
+        other.type("<Esc>");
+        QCOMPARE(other.vim.position(), 2);
+    }
+
+    // Moving away before typing anything leaves that line's indentation to go,
+    // and only that.
+    void vimEscapesWithoutTouchingOtherLines()
+    {
+        for (int to = 0; to <= 21; ++to) {
+            VimText plain("  apple\n  banana\n");
+            plain.type("o");
+            QCOMPARE(plain.text.toPlainText(), "  apple\n  \n  banana\n");
+            const int at = qMin(to, plain.text.characterCount() - 1);
+            plain.cursor.setPosition(at);
+            plain.vim.moved(at, at);
+            plain.type("<Esc>");
+            QCOMPARE(plain.text.toPlainText(), "  apple\n\n  banana\n");
+        }
+        VimText plain("  apple\n  banana\n");
+        plain.type("2o");
+        plain.cursor.setPosition(15);
+        plain.vim.moved(15, 15);
+        plain.type("<Esc>");
+        QCOMPARE(plain.text.toPlainText(), "  apple\n\n\n  banana\n");
     }
 
     void vimFollowsTheCursor()
@@ -2932,6 +3042,49 @@ private slots:
         VimText large(QString(500000, 'a') + "\n");
         large.type("yy99999p");
         QVERIFY(large.text.characterCount() < 6000000);
+        VimText typed("a\n");
+        typed.type("99999i");
+        typed.cursor.insertText(QString(100000, 'b'));
+        typed.vim.moved(typed.cursor.position(), typed.cursor.position());
+        typed.type("<Esc>");
+        QVERIFY(typed.text.characterCount() < 6000000);
+        VimText indented("a\n");
+        indented.type("V99999>");
+        QVERIFY(indented.text.characterCount() < 1000);
+        VimText counted("one two three\nfour\n");
+        counted.type("50000d50000w");
+        QCOMPARE(counted.text.toPlainText(), "\n");
+        // Matches come around again, however many there are.
+        for (const auto &[keys, line] : {std::pair("9n", 1), {"10n", 2}, {"99999n", 1}, {"99998N", 2}, {"99999*", 1}}) {
+            VimText found(QString("x\n") + "one\ntwo\none\ntwo\none\n" + QString("filler\n").repeated(100000));
+            found.vim.search("one", false, true);
+            found.vim.moved(2, 2);
+            found.cursor.setPosition(2);
+            QElapsedTimer time;
+            time.start();
+            found.type(keys);
+            QVERIFY2(time.elapsed() < 5000, keys);
+            QCOMPARE(found.text.findBlock(found.vim.position()).blockNumber(), 2 * line - 1);
+        }
+    }
+
+    // With the comments of the file's language, and as Neovim does each. A
+    // count on a selection is only for > and <.
+    void vimComments()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("a.conf"), one = "|# one\\ntwo\\nthree\\n", both = "|# one\\n# two\\nthree\\n", none = "|one\\ntwo\\nthree\\n";
+        write(path, "one\ntwo\nthree\n");
+        const QList<QPair<QString, QString>> all{
+            {"gcc", one}, {"Vgc", one}, {"V2gc", one}, {"V100gc", one}, {"2gcc", both}, {"gcj", both}, {"Vjgc", both}, {"gccgcc", none},
+            {"gcc.", none}, {"gccu", none}, {"gccj.", "# one\\n|# two\\nthree\\n"}, {"jgcip", "|# one\\n# two\\n# three\\n"}};
+        for (const auto &[keys, after] : all) {
+            VimText plain("");
+            QVERIFY(plain.doc.open(path));
+            plain.cursor.setPosition(0);
+            plain.type(keys);
+            QVERIFY2(plain.shown() == after, qPrintable(keys + ": " + plain.shown()));
+        }
     }
 
     void vimReadsButDoesntWriteAFileThatCantBe()
@@ -2946,11 +3099,12 @@ private slots:
         QVERIFY(plain.doc.open(path));
         QVERIFY(!plain.doc.editable());
         QSignalSpy changes(&plain.text, &QTextDocument::contentsChanged);
+        plain.cursor.setPosition(0);
         plain.type("wxddpJ~rzoOiaAIcwSCs>>gUw.uvdvc<Esc>Vp");
         QCOMPARE(plain.text.toPlainText(), "one two\nthree\n");
         QCOMPARE(changes.count(), 0);
         QCOMPARE(plain.vim.mode(), "NORMAL");
-        plain.type("ggwyw");
+        plain.type("gg0wyw");
         QCOMPARE(plain.copied, "two");
     }
 
@@ -2965,6 +3119,7 @@ private slots:
         const auto text = [&] { return area->property("text").toString(); };
         const auto at = [&] { return area->property("cursorPosition").toInt(); };
         connect(&plain.vim, &Vim::copied, this, [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
+        connect(&plain.vim, &Vim::pasteRequested, this, [&] { plain.vim.paste(QGuiApplication::clipboard()->text()); });
 
         // Off until it's asked for.
         QVERIFY(!mode->property("visible").toBool() && !block->property("visible").toBool());
@@ -3034,10 +3189,16 @@ private slots:
         QCOMPARE(area->property("selectedText").toString(), "");
         plain.type("n");
         QCOMPARE(at(), 0);
-        // Escape goes back there; Plain's own find bar works as ever.
-        plain.type("j/one");
+        // Escape goes back there, and n on with what was found before.
+        plain.type("j?hree");
         plain.key(Qt::Key_Escape);
         QCOMPARE(at(), 10);
+        plain.type("n");
+        QCOMPARE(at(), 0);
+        plain.type("n");
+        QCOMPARE(at(), 6);
+        // Plain's own find bar works as ever.
+        plain.type("j0");
         plain.key(Qt::Key_F, Qt::ControlModifier);
         plain.type("three");
         plain.key(Qt::Key_Escape);

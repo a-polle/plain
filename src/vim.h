@@ -6,6 +6,7 @@
 #include <QTextCursor>
 #include <QVector>
 #include <functional>
+#include <optional>
 
 class Document;
 class Editing;
@@ -65,6 +66,9 @@ public:
     // What's typed after a colon, and what's wrong with it, if anything is.
     Q_INVOKABLE void command(const QString &line);
     Q_INVOKABLE QString problemWith(const QString &line) const;
+    // What the clipboard has, for the p that asked for it. A terminal can take
+    // a while to say: then it's only put if nothing's been done since.
+    void paste(QString text);
 
 signals:
     void changed();
@@ -77,7 +81,7 @@ signals:
     void closeRequested();
     void saveAndCloseRequested(bool unmodified);  // also when there's nothing to save
     void discardRequested();
-    void pasteRequested(int position);
+    void pasteRequested();
     void scrollRequested(int lines);
     void placeRequested(double share);   // the cursor's line, at the top is 0
     void copied(const QString &text);
@@ -97,6 +101,15 @@ private:
         QString name;      // a motion, a text object, or what it does
         QString argument;  // what f looks for, or r puts: a character
         bool lines = false;  // dd
+    };
+    // A p, for as long as it waits for what was copied elsewhere.
+    struct Asked {
+        Command command;
+        int from = 0;         // the cursor, or what it goes over
+        int to = 0;
+        bool over = false;
+        bool lines = false;   // whole ones
+        int revision = 0;     // of the text then
     };
     // Where a motion goes, or what a text object is.
     struct Target {
@@ -169,10 +182,10 @@ private:
     void keep(const Command &command, const QString &text, bool lines, bool yanked);
     QString between(int from, int to) const;
     int removeLines(int first, int last);
-    int timesOf(const Command &command) const;
-    void put(const Command &command, bool after);
-    void ask(int position);
-    void putOver(const Command &command, int from, int to, bool lines);
+    static int within(int times, qsizetype size);
+    bool ask(const Asked &put);
+    void put(const Command &command, Store what);
+    void putOver(const Command &command, Store what, int from, int to, bool lines);
     void join(int from, int lines);
     int write(int from, int to, const QString &now);
     void change(int from, int to, const std::function<QString(const QString &)> &with);
@@ -204,6 +217,7 @@ private:
     int m_lastShown = 1;
 
     Store m_store;
+    std::optional<Asked> m_asked;
     Change m_last;
     bool m_repeating = false;
     Session m_session;
@@ -225,5 +239,6 @@ private:
     bool m_searchCase = false;
     bool m_searchWord = false;
     bool m_searchBackward = false;
+    bool m_seeksBackward = false;  // what ? asks for, until it's found something
     int m_searchFrom = 0;
 };

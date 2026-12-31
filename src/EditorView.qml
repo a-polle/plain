@@ -63,14 +63,6 @@ Item {
             const line = area.positionToRectangle(vim.block)
             view.scrollTo(line.y - area.topPadding - share * (flick.height - area.topPadding - area.bottomPadding - line.height))
         }
-        // Past a line's last character too, where Vim's cursor doesn't go.
-        function onPasteRequested(position) {
-            view.placing = true
-            area.cursorPosition = position
-            area.paste()
-            view.placing = false
-            view.follow()
-        }
     }
 
     // Where paging left the cursor, and the column it pages in: kept across
