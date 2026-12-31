@@ -1,0 +1,455 @@
+What Vim's keys do: the keys, then the text before them and after them, with
+the cursor at | and the ends of lines as \n. Neovim does the same with each.
+
+
+l
+one |two\nthree
+one t|wo\nthree
+
+3h
+one two|\nthree
+one| two\nthree
+
+$
+on|e two\nthree
+one tw|o\nthree
+
+^
+  one t|wo
+  |one two
+
+0
+  one t|wo
+|  one two
+
+w
+|one.two  three\n\n  four
+one|.two  three\n\n  four
+
+3W
+|one.two  three\n\n  four
+one.two  three\n\n  |four
+
+b
+one two.|three
+one two|.three
+
+2B
+one two.three fo|ur
+one |two.three four
+
+e
+|one two
+on|e two
+
+ge
+one t|wo
+on|e two
+
+jj
+one tw|o\n\nthree four
+one two\n\nthree |four
+
+G
+o|ne\ntwo\nthree
+one\ntwo\nt|hree
+
+2gg
+one\ntwo\nth|ree
+one\ntw|o\nthree
+
+fo;
+|one two four
+one two f|our
+
+2fo,
+|one two four
+one tw|o four
+
+to
+|one two
+one t|wo
+
+tw
+|one two
+one |two
+
+Fn
+one two|
+o|ne two
+
+%
+f|(a, (b)) {}
+f(a, (b)|) {}
+
+}
+|one\ntwo\n\nthree
+one\ntwo\n|\nthree
+
+{
+one\n\ntwo\nth|ree
+one\n|\ntwo\nthree
+
+*
+|one two\ntwo one
+one two\ntwo |one
+
+#
+one two\ntwo |one
+|one two\ntwo one
+
+*n
+|one oneself\none two\none
+one oneself\none two\n|one
+
+/tw<CR>
+|one two\ntwo
+one |two\ntwo
+
+/tw<CR>n
+|one two\ntwo
+one two\n|two
+
+?tw<CR>
+one two\n|one
+one |two\none
+
+/TW<CR>N
+one two\ntwo |one
+one two\n|two one
+
+x
+one| two
+one|two
+
+3x
+one |two three
+one | three
+
+X
+one |two
+one|two
+
+dw
+one |two three
+one |three
+
+d2w
+|one two three
+|three
+
+dw
+one |two\nthree
+one| \nthree
+
+daw
+one t|wo three
+one |three
+
+daw
+one t|wo\nthree
+on|e\nthree
+
+diw
+one t|wo three
+one | three
+
+ciwnew<Esc>
+one t|wo three
+one ne|w three
+
+cwnew<Esc>
+one |two three
+one ne|w three
+
+C4<Esc>
+gaps_in = |5
+gaps_in = |4
+
+ci"new<Esc>
+a = "o|ld" # b
+a = "ne|w" # b
+
+da"
+a = "o|ld" # b
+a = |# b
+
+di(
+f(a, |b)
+f(|)
+
+di(
+|f(a, b)
+f(|)
+
+ca{new<Esc>
+a { b| } c
+a ne|w c
+
+di{
+a {\n  b|\n  c\n}
+a {\n|}
+
+yi[P
+a[b|c]
+a[b|cbc]
+
+dd
+one\nt|wo\nthree
+one\nt|hree
+
+2dd
+o|ne\ntwo\nthree
+t|hree
+
+dd
+one\nt|wo
+o|ne
+
+ddp
+|one\ntwo\nthree
+two\n|one\nthree
+
+yyp
+one t|wo\nthree
+one two\n|one two\nthree
+
+yyP
+one t|wo\nthree
+|one two\none two\nthree
+
+y$P
+one |two
+one tw|otwo
+
+dj
+one\nt|wo\nthree\nfour
+one\nf|our
+
+dG
+one\nt|wo\nthree
+o|ne
+
+dgg
+one\nt|wo\nthree
+t|hree
+
+d}
+one\n|two\nthree\n\nfour
+one\n|\nfour
+
+D
+one |two
+one| 
+
+df,
+one |a, b
+one | b
+
+dt,
+one |a, b
+one |, b
+
+cc4<Esc>
+  one t|wo\nthree
+  |4\nthree
+
+S<Esc>
+  one t|wo\nthree
+|\nthree
+
+sab<Esc>
+one |two
+one a|bwo
+
+rx
+one |two
+one |xwo
+
+3rx
+one |two
+one xx|x
+
+~~
+one |two
+one TW|o
+
+J
+o|ne\n  two\nthree
+one| two\nthree
+
+3J
+o|ne\n  two\nthree
+one two| three
+
+>>
+one t|wo\nthree
+    o|ne two\nthree
+
+<<
+    one t|wo\nthree
+one tw|o\nthree
+
+>j
+one t|wo\nthree\nfour
+    o|ne two\n    three\nfour
+
+guiw
+one T|WO three
+one |two three
+
+gUU
+  one t|wo
+  |ONE TWO
+
+itwo <Esc>
+one |three
+one two| three
+
+ab<Esc>
+on|e
+one|b
+
+I# <Esc>
+  one t|wo
+  #| one two
+
+A # b<Esc>
+o|ne
+one # |b
+
+otwo<Esc>
+  o|ne\nthree
+  one\n  tw|o\nthree
+
+Otwo<Esc>
+one\n  t|hree
+one\n  tw|o\n  three
+
+3iab<Esc>
+|one
+ababa|bone
+
+o<Esc>
+  o|ne
+  one\n|
+
+dwwP
+one| two three
+onetwo | three
+
+dw.
+|one two three four
+|three four
+
+ciwx<Esc>w.
+o|ne two three
+x |x three
+
+A;<Esc>j.
+o|ne\ntwo\nthree
+one;\ntwo|;\nthree
+
+dd2.
+|one\ntwo\nthree\nfour
+|four
+
+ddu
+one\nt|wo\nthree
+one\nt|wo\nthree
+
+ciwnew<Esc>u
+one t|wo three
+one t|wo three
+
+dwdwu
+|one two three
+|two three
+
+dwdwuu<C-r>
+|one two three
+|two three
+
+vd
+one |two
+one |wo
+
+ved
+one |two three
+one | three
+
+vjd
+one t|wo\nthree four\nfive
+one t|four\nfive
+
+viwcnew<Esc>
+one t|wo three
+one ne|w three
+
+vi(y$p
+f(a, |b) c
+f(a, b) ca, |b
+
+vawd
+one t|wo three
+one |three
+
+v$d
+one |two\nthree
+one |three
+
+vbd
+one two| three
+one |three
+
+veoh~
+one |two three
+one| TWO three
+
+Vd
+one\nt|wo\nthree
+one\nt|hree
+
+Vjd
+o|ne\ntwo\nthree
+t|hree
+
+Vj>
+o|ne\ntwo\nthree
+ |   one\n    two\nthree
+
+yyjVp
+one\nt|wo\nthree
+one\ntwo\n|two
+
+vU
+one |two
+one |Two
+
+VU
+one t|wo
+|ONE TWO
+
+vjJ
+o|ne\ntwo\nthree
+one| two\nthree
+
+yiwwviwp
+o|ne two three
+one on|e three
+
+vwrx
+one |two three
+one |xxxxxhree
+
+vipd
+one\ntw|o\n\nthree
+|\nthree
+
+3<Esc>x
+one |two
+one |wo
+
+dx
+one |two
+one |two

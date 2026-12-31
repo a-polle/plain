@@ -17,10 +17,35 @@
 
 Tui::Tui(Theme *theme, Document *document, Editing *editing, FileTree *files, QObject *parent)
     : QObject(parent), m_theme(theme), m_document(document), m_editing(editing), m_files(files), m_text(&m_textDocument),
+      m_vim(document, editing),
       m_console(Terminal::isConsole()),
       m_remote(!qEnvironmentVariableIsEmpty("SSH_CONNECTION") || !qEnvironmentVariableIsEmpty("SSH_TTY")) {
     m_document->attachDocument(&m_textDocument);
     m_text.setWrap(settings().value("wrap", true).toBool());
+    m_vim.setOn(settings().value("vim", false).toBool());
+    connect(&m_vim, &Vim::changed, this, &Tui::refresh);
+    connect(&m_vim, &Vim::copied, this, &Tui::toClipboard);
+    connect(&m_vim, &Vim::findRequested, this, &Tui::seek);
+    connect(&m_vim, &Vim::searched, this, [this](const QString &text) { m_find.setText(text); });
+    connect(&m_vim, &Vim::commandRequested, this, &Tui::askCommand);
+    connect(&m_vim, &Vim::saveRequested, this, &Tui::save);
+    connect(&m_vim, &Vim::closeRequested, this, &Tui::close);
+    connect(&m_vim, &Vim::discardRequested, this, &Tui::closed);
+    connect(&m_vim, &Vim::saveAndCloseRequested, this, [this](bool unmodified) {
+        if (!unmodified && !m_document->modified()) {
+            emit closed();
+            return;
+        }
+        m_afterSave = [this] { emit closed(); };
+        save();
+    });
+    connect(&m_vim, &Vim::scrollRequested, this, [this](int lines) { m_text.scroll({0, lines}); });
+    connect(&m_vim, &Vim::placeRequested, &m_text, &TextPane::place);
+    connect(&m_vim, &Vim::pasteRequested, this, [this](int position) {
+        m_text.cursor().setPosition(position);
+        paste();
+        m_vim.moved(position, position);
+    });
 
     for (QTimer *timer : {&m_painter, &m_patience, &m_waiting, &m_recount, &m_typingPause})
         timer->setSingleShot(true);
@@ -241,6 +266,50 @@ void Tui::toggleWrap() {
     settings().setValue("wrap", m_text.wrap());
 }
 
+void Tui::toggleVim() {
+    m_vim.setOn(!m_vim.on());
+    settings().setValue("vim", m_vim.on());
+    follow();
+}
+
+void Tui::follow() {
+    const QTextCursor &cursor = m_text.cursor();
+    if (!m_vim.on() || m_focus != Focus::Text)
+        return;
+    m_vim.moved(cursor.anchor(), cursor.position());
+    if (!cursor.hasSelection() && cursor.position() != m_vim.position())
+        place();
+}
+
+void Tui::place() {
+    m_text.select(m_vim.anchor(), m_vim.position());
+    m_text.setBlock(m_vim.block());
+    m_text.showCursor();
+}
+
+// What Vim's : asks for, the way a line is asked for.
+void Tui::askCommand() {
+    auto dialog = std::make_unique<Dialog>();
+    dialog->title = tr("Command");
+    dialog->placeholder = "w  q  wq  42";
+    dialog->width = 35;
+    dialog->field = std::make_unique<TextField>();
+    dialog->entered = [this, field = dialog->field.get()] {
+        const QString command = field->text();
+        if (const QString problem = m_vim.problemWith(command); !problem.isEmpty()) {
+            m_dialogs.back()->error = problem;
+            return;
+        }
+        dismiss();
+        focusText();
+        m_vim.command(command);
+        if (m_dialogs.empty())
+            place();
+    };
+    dialog->cancelled = [this] { focusText(); };
+    ask(std::move(dialog));
+}
+
 void Tui::askLine() {
     auto dialog = std::make_unique<Dialog>();
     dialog->title = tr("Go to line");
@@ -444,7 +513,14 @@ QString Tui::dropFolderAt(const QPoint &at) const {
 
 // Finding and replacing, from FindBar.qml.
 
+void Tui::seek() {
+    m_text.cursor().clearSelection();
+    showFind(false);
+    m_findOnce = true;
+}
+
 void Tui::showFind(bool replace) {
+    m_findOnce = false;
     m_replacing = replace;
     m_replaced.clear();
     const QTextCursor &cursor = m_text.cursor();
@@ -470,6 +546,15 @@ void Tui::hideFind() {
     m_recount.stop();
     m_findShown = false;
     focusText();
+    if (!m_vim.on())
+        return;
+    // Vim's cursor is on a character, not around a match: on the one found, or
+    // back where / was pressed.
+    m_vim.search(m_find.text(), m_caseSensitive, false);
+    if (m_findOnce)
+        place();
+    else
+        m_text.cursor().setPosition(m_text.cursor().selectionStart());
 }
 
 void Tui::recount() { m_matches = m_findShown ? m_editing->matchCount(m_find.text(), m_caseSensitive) : 0; }
@@ -1047,6 +1132,22 @@ void Tui::answered() {
 // Keys.
 
 void Tui::key(const TerminalEvent &key) {
+    // Escape and a letter right after it look like Alt and the letter where
+    // the terminal can't tell those apart. In what's typed with Vim's keys it's
+    // the first that's meant.
+    const bool typing = m_vim.on() && m_vim.block() < 0 && m_focus == Focus::Text && m_dialogs.empty() && !m_menu;
+    if (typing && !m_everyKey && (key.modifiers & ~Qt::ShiftModifier) == Qt::AltModifier && key.key >= Qt::Key_Space
+        && key.key <= Qt::Key_AsciiTilde) {
+        TerminalEvent escape, letter = key;
+        escape.key = Qt::Key_Escape;
+        letter.modifiers.setFlag(Qt::AltModifier, false);
+        letter.text = QChar(key.key);
+        if (!(key.modifiers & Qt::ShiftModifier))
+            letter.text = letter.text.toLower();
+        this->key(escape);
+        this->key(letter);
+        return;
+    }
     if (!m_dialogs.empty())
         dialogKey(key);
     else if (m_menu)
@@ -1095,6 +1196,8 @@ bool Tui::shortcut(const TerminalEvent &key) {
         m_text.showCursor();
     } else if (is({Qt::ALT | Qt::Key_Z})) {
         toggleWrap();
+    } else if (is({Qt::ALT | Qt::Key_V})) {
+        toggleVim();
     } else if (is({Qt::CTRL | Qt::Key_B, Qt::Key_F9})) {
         if (m_filesShown)
             hideFiles();
@@ -1175,6 +1278,14 @@ bool Tui::clipboardKey(const TerminalEvent &key) {
 // Keys the editor handles itself, from EditorView.qml, then the text's own.
 void Tui::textKey(const TerminalEvent &key) {
     QTextCursor &cursor = m_text.cursor();
+    if (m_vim.on()) {
+        const auto [first, last] = m_text.shown();
+        m_vim.shows(first, last);
+        if (m_vim.key(key.key, int(key.modifiers), key.text, cursor.anchor(), cursor.position())) {
+            place();
+            return;
+        }
+    }
     const bool plain = !(key.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
     const int start = cursor.selectionStart(), end = cursor.selectionEnd();
     if (key.key == Qt::Key_Escape) {
@@ -1273,7 +1384,10 @@ void Tui::findKey(const TerminalEvent &key) {
         hideFind();
     } else if (key.key == Qt::Key_Return) {
         const bool backward = key.modifiers & Qt::ShiftModifier;
-        if (m_replacing && (key.modifiers & (Qt::ControlModifier | Qt::AltModifier)))
+        if (m_findOnce) {
+            m_vim.search(m_find.text(), m_caseSensitive, true);
+            hideFind();
+        } else if (m_replacing && (key.modifiers & (Qt::ControlModifier | Qt::AltModifier)))
             replaceAll();
         else if (m_focus == Focus::Replace)
             replaceOne(backward);

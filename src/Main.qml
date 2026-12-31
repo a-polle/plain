@@ -44,6 +44,29 @@ ApplicationWindow {
         // following Omarchy's Text size slider after Ctrl+Plus or Ctrl+Minus.
         property int zoom: 0
         property bool wrap: true
+        property bool vim: false
+    }
+
+    Binding { target: vim; property: "on"; value: settings.vim }
+    Connections {
+        target: vim
+        function onFindRequested() { findBar.seek() }
+        function onSearched(text) { findBar.text = text }
+        function onCommandRequested() { goToLine.ask(true) }
+        function onSaveRequested() { win.save() }
+        function onCloseRequested() { win.request("close") }
+        function onDiscardRequested() {
+            win.discardConfirmed = true
+            win.finish("close")
+        }
+        function onSaveAndCloseRequested(unmodified) {
+            if (doc.modified || unmodified) {
+                win.pendingAction = "close"
+                win.save()
+            } else {
+                win.finish("close")
+            }
+        }
     }
 
     readonly property int textSize: Math.max(8, Math.min(48, theme.textSize + settings.zoom))
@@ -157,9 +180,18 @@ ApplicationWindow {
     // listed twice is ambiguous to Qt and never fires.
     Shortcut { sequence: "F3"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: findBar.next(false) }
     Shortcut { sequence: "Shift+F3"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: findBar.next(true) }
-    Shortcut { sequence: "Ctrl+G"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: goToLine.open() }
+    Shortcut { sequence: "Ctrl+G"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: goToLine.ask(false) }
     Shortcut { sequence: "Ctrl+/"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen && doc.editable; onActivated: editor.toggleComment() }
     Shortcut { sequence: "Alt+Z"; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: settings.wrap = !settings.wrap }
+    Shortcut {
+        sequence: "Alt+V"
+        context: Qt.ApplicationShortcut
+        enabled: !win.modalOpen
+        onActivated: {
+            settings.vim = !settings.vim
+            editor.follow()
+        }
+    }
     // Each key once: listing StandardKey.ZoomIn/ZoomOut as well registers
     // Ctrl++ and Ctrl+- twice, which Qt treats as ambiguous and ignores.
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; context: Qt.ApplicationShortcut; enabled: !win.modalOpen; onActivated: if (win.textSize < 48) settings.zoom = Math.min(48, win.textSize + 1) - theme.textSize }
@@ -303,6 +335,7 @@ ApplicationWindow {
                 Footer {
                     Layout.fillWidth: true
                     sidebarButton: !win.sidebarVisible
+                    onVimDismissed: settings.vim = false
                     onSidebarRequested: win.showSidebar(true)
                     onSaveRequested: win.save()
                     onOpenRequested: win.request("open")
@@ -342,7 +375,14 @@ ApplicationWindow {
         id: goToLine
         anchors.centerIn: parent
         onAccepted: function(line) { editor.goToLine(line) }
-        onClosed: editor.focusText()
+        // Then the command, which can put up a question of its own.
+        onClosed: {
+            editor.focusText()
+            if (command.length > 0) {
+                vim.command(command)
+                editor.place()
+            }
+        }
     }
 
     // A new file or folder's name, asked in the middle like Delete's

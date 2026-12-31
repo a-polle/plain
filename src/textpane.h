@@ -51,6 +51,13 @@ public:
 
     // Scrolls as little as shows the cursor, and a row past it.
     void showCursor(bool withContext = true);
+    // Vim's cursor is over a character, which with a selection can be the one
+    // before where the cursor is; -1 for none.
+    void setBlock(int position) { m_block = position; }
+    // The first and last line on screen, from 1; and the block's as far down
+    // it as `share` of the way.
+    QPair<int, int> shown() const;
+    void place(double share);
     // `spot` says what the mouse does here; where it is, is filled in.
     void paint(Canvas &canvas, bool focused, Spot spot);
 
@@ -87,6 +94,7 @@ private:
 
     QTextDocument *m_document;
     QTextCursor m_cursor;
+    int m_block = -1;
     bool m_wrap = true;
 
     QRect m_area;

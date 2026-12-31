@@ -44,6 +44,7 @@ Rectangle {
         ["Ctrl + /", qsTr("Comment or uncomment")],
         ["Tab / Shift + Tab", qsTr("Indent / outdent")],
         ["Alt + Z", qsTr("Word wrap")],
+        ["Alt + V", qsTr("Vim keys")],
         ["Ctrl + Plus / Ctrl + Minus", qsTr("Text size")],
         ["Ctrl + W", qsTr("Close")],
         ["F1", qsTr("Show these shortcuts")]

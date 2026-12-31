@@ -1,6 +1,7 @@
 // plain — Omarchy's text editor for config files: conventional keys, the
 // theme's colors, and saves that never damage a file.
 
+#include <QClipboard>
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
@@ -25,6 +26,7 @@
 #include "theme.h"
 #include "translator.h"
 #include "tui.h"
+#include "vim.h"
 
 static const char *Usage = "usage: plain [--tui] [+LINE] [--] [FILE | FOLDER]\n";
 
@@ -153,6 +155,8 @@ int main(int argc, char *argv[]) {
     QQuickStyle::setStyle("Material");
     PortalFilePicker picker;
     Launcher launcher;
+    Vim vim(&document, &editing);
+    QObject::connect(&vim, &Vim::copied, [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -163,6 +167,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("picker", &picker);
     engine.rootContext()->setContextProperty("files", &files);
     engine.rootContext()->setContextProperty("launcher", &launcher);
+    engine.rootContext()->setContextProperty("vim", &vim);
     engine.rootContext()->setContextProperty("startPath", startPath);
     engine.rootContext()->setContextProperty("startFolder", startFolder);
     engine.rootContext()->setContextProperty("homePath", QDir::homePath());

@@ -84,7 +84,8 @@ QByteArray Tui::dress() {
     const Spot *spot = m_held ? &*m_held : spotAt(m_pointer, [](const Spot &spot) { return !spot.name.isEmpty(); });
     const QString shape = spot && !spot->shape.isEmpty() ? spot->shape : QStringLiteral("default");
     const QByteArrayList wanted{"\x1b]2;" + title.toUtf8() + "\x1b\\",
-                                "\x1b[5 q\x1b]12;" + m_theme->accent().name().toLatin1() + "\x1b\\",
+                                (m_vim.block() >= 0 && m_focus == Focus::Text && m_dialogs.empty() ? "\x1b[2 q\x1b]12;" : "\x1b[5 q\x1b]12;")
+                                    + m_theme->accent().name().toLatin1() + "\x1b\\",
                                 "\x1b]22;" + shape.toLatin1() + "\x1b\\"};
     QByteArray dressed;
     for (int i = 0; i < wanted.size(); ++i)
@@ -133,6 +134,8 @@ Shades Tui::shades() const {
 }
 
 Canvas Tui::draw() {
+    follow();
+    m_text.setBlock(m_vim.block());
     Canvas canvas(m_size, *m_theme, m_console);
     canvas.hovered = m_hovered;
     if (m_held)
@@ -441,6 +444,19 @@ void Tui::drawFooter(Canvas &canvas) {
         canvas.iconButton({x, area.y()}, Canvas::Icon::Files, muted, files);
         x += 3;
     }
+    // Which of Vim's modes it's in, while its keys are on. A click turns them
+    // off.
+    if (m_vim.on()) {
+        Spot mode;
+        mode.name = "vim";
+        mode.tip = tr("Vim keys (Alt+V)");
+        mode.click = [this] { toggleVim(); };
+        const int width = canvas.cells.text(x, area.y(), m_vim.mode() + (m_vim.typed().isEmpty() ? "" : " " + m_vim.typed()),
+                                            tint(theme.foreground(), .9));
+        mode.area = QRect(x - 1, area.y(), width + 2, 1);
+        canvas.spots << mode;
+        x += width + 2;
+    }
     // Save is brighter while there are unsaved changes, as the title's dot is.
     struct Item {
         Canvas::Icon icon;
@@ -498,6 +514,7 @@ QVector<QPair<QString, QString>> Tui::shortcuts() const {
             {"Ctrl + /", tr("Comment or uncomment")},
             {"Tab / Shift + Tab", tr("Indent / outdent")},
             {"Alt + Z", tr("Word wrap")},
+            {"Alt + V", tr("Vim keys")},
             {"Ctrl + W", tr("Close")},
             {"F1", tr("Show these shortcuts")}};
 }

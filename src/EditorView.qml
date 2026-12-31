@@ -10,7 +10,8 @@ Item {
     property int fontSize: 12
     property bool wrap: false
     readonly property alias area: area
-    readonly property int currentLine: editing.lineOf(area.cursorPosition)
+    // Selecting whole lines in Vim's way, the cursor is at the start of the next.
+    readonly property int currentLine: editing.lineOf(vim.block >= 0 && area.activeFocus ? vim.block : area.cursorPosition)
 
     // The first and last line numbers on screen, so the gutter draws only
     // those however long the file is.
@@ -27,6 +28,50 @@ Item {
     function toggleComment() { editing.toggleComment(area.selectionStart, area.selectionEnd) }
 
     function select(start, end) { area.select(start, end) }
+
+    // Vim's keys say where the cursor goes, and this puts it there. Where it
+    // goes by itself, for a click or a paste, they follow.
+    property bool placing: false
+    function anchor() { return area.cursorPosition === area.selectionStart ? area.selectionEnd : area.selectionStart }
+    function place() {
+        placing = true
+        area.select(vim.anchor, vim.position)
+        placing = false
+    }
+    function follow() {
+        if (placing || !vim.on || !area.activeFocus)
+            return
+        vim.moved(anchor(), area.cursorPosition)
+        if (area.selectionStart === area.selectionEnd && area.cursorPosition !== vim.position)
+            place()
+    }
+    function vimKey(key, modifiers, text) {
+        vim.shows(firstLine, lastLine)
+        if (!vim.on || !vim.key(key, modifiers, text, anchor(), area.cursorPosition))
+            return false
+        place()
+        return true
+    }
+    function scrollTo(y) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, y)) }
+
+    Component.onCompleted: vim.listen(area)
+    Connections {
+        target: vim
+        function onComposed(text) { view.vimKey(0, 0, text) }
+        function onScrollRequested(lines) { view.scrollTo(flick.contentY + lines * area.cursorRectangle.height) }
+        function onPlaceRequested(share) {
+            const line = area.positionToRectangle(vim.block)
+            view.scrollTo(line.y - area.topPadding - share * (flick.height - area.topPadding - area.bottomPadding - line.height))
+        }
+        // Past a line's last character too, where Vim's cursor doesn't go.
+        function onPasteRequested(position) {
+            view.placing = true
+            area.cursorPosition = position
+            area.paste()
+            view.placing = false
+            view.follow()
+        }
+    }
 
     // Where paging left the cursor, and the column it pages in: kept across
     // Page Up and Down, so a short line on the way doesn't lose it, and
@@ -212,6 +257,31 @@ Item {
                 color: win.tint(theme.foreground, 0.05)
                 visible: area.selectionStart === area.selectionEnd
             }
+            onCursorPositionChanged: view.follow()
+            onSelectedTextChanged: view.follow()
+            onActiveFocusChanged: view.follow()
+
+            // Vim's block, over the character it's on. The cursor itself is
+            // at its edge, and the same color.
+            Rectangle {
+                objectName: "vimBlock"
+                z: 1
+                visible: vim.block >= 0 && area.activeFocus
+                // Re-read when anything moves the text.
+                readonly property rect at: { area.contentHeight; area.width; area.length; area.font; return area.positionToRectangle(Math.max(0, vim.block)) }
+                x: at.x
+                y: at.y
+                width: Math.max(metrics.averageCharacterWidth, under.implicitWidth)
+                height: at.height
+                color: theme.accent
+                Text {
+                    id: under
+                    text: vim.under
+                    textFormat: Text.PlainText
+                    font: area.font
+                    color: theme.background
+                }
+            }
             onCursorRectangleChanged: view.rememberPlace()
             onFontChanged: view.keepPlace()
             onContentHeightChanged: view.updateVisibleLines()
@@ -222,6 +292,10 @@ Item {
             Keys.onPressed: function(event) {
                 if (area.inputMethodComposing)
                     return
+                if (view.vimKey(event.key, event.modifiers, event.text)) {
+                    event.accepted = true
+                    return
+                }
                 // Page Up/Down, which TextEdit leaves alone: a screenful,
                 // keeping the cursor at the same place on screen, and
                 // selecting with Shift. Read-only files page too.
@@ -253,6 +327,8 @@ Item {
                 }
             }
             Keys.onEscapePressed: function(event) {
+                if (view.vimKey(event.key, event.modifiers, event.text))
+                    return
                 if (findBar.visible)
                     findBar.hide()
                 else if (doc.problem !== "None")
