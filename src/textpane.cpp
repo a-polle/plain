@@ -351,6 +351,14 @@ QPoint TextPane::underPointer(const QPoint &at) const {
     return QPoint(qMax(0, at.x() - m_area.x() - m_gutter), at.y() - m_area.y()) + m_corner;
 }
 
+// The line with its end, so what's cut and pasted is whole lines. The last one
+// has none.
+static void selectLine(QTextCursor &cursor) {
+    cursor.movePosition(QTextCursor::StartOfBlock);
+    if (!cursor.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor))
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+}
+
 void TextPane::press(const TerminalEvent &event) {
     const int position = positionAt(underPointer(event.at));
     m_unit = event.number == 2 ? Unit::Word : event.number == 3 ? Unit::Line : Unit::Character;
@@ -363,14 +371,10 @@ void TextPane::press(const TerminalEvent &event) {
     m_origin = m_cursor;
     if (m_unit != Unit::Character) {
         m_origin.setPosition(position);
-        m_origin.select(m_unit == Unit::Word ? QTextCursor::WordUnderCursor : QTextCursor::BlockUnderCursor);
-        if (m_unit == Unit::Line) {
-            // The line with its end, so what's cut and pasted is whole lines.
-            m_origin.setPosition(position);
-            m_origin.movePosition(QTextCursor::StartOfBlock);
-            if (!m_origin.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor))
-                m_origin.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-        }
+        if (m_unit == Unit::Word)
+            m_origin.select(QTextCursor::WordUnderCursor);
+        else
+            selectLine(m_origin);
         m_cursor = m_origin;
     }
     // Not a row past it as well: the text would move from under the pointer,
@@ -386,12 +390,10 @@ void TextPane::extendTo(int position) {
     // By whole words or lines, on either side of the first.
     QTextCursor there(m_document);
     there.setPosition(position);
-    if (m_unit == Unit::Word) {
+    if (m_unit == Unit::Word)
         there.select(QTextCursor::WordUnderCursor);
-    } else {
-        there.movePosition(QTextCursor::StartOfBlock);
-        there.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor);
-    }
+    else
+        selectLine(there);
     if (position < m_origin.selectionStart())
         select(m_origin.selectionEnd(), qMin(position, there.selectionStart()));
     else

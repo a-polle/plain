@@ -128,7 +128,8 @@ void Cells::put(int x, int y, const Glyph &glyph, const Ink &ink) {
             cell(i + 1, y).character = U' ', cell(i + 1, y).width = 1;
     }
     Cell &c = cell(x, y);
-    c.character = glyph.character;
+    // A real tab would move all that's after it. The text has its own stops.
+    c.character = glyph.character == U'\t' ? U' ' : glyph.character;
     c.marks = glyph.marks;
     c.width = glyph.width;
     c.ink = mixed(ink.color, c.paper);

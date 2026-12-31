@@ -843,6 +843,15 @@ private slots:
         plain.click(text + QPoint(3, 15));
         plain.send("end");
         QVERIFY(plain.text().endsWith("last\nend"));
+        // By lines down to the last, which has no end to take along.
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        plain.click(text + QPoint(1, 1));
+        plain.click(text + QPoint(1, 1));
+        plain.press(text + QPoint(1, 1));
+        plain.drag(text + QPoint(1, 3));
+        plain.release(text + QPoint(1, 3));
+        plain.send(ctrl('c'));
+        QCOMPARE(plain.terminal.clipboard, "pad = 14\nlast\nend");
     }
 
     void draggingPastTheEdgeScrolls()
@@ -1460,12 +1469,42 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(plain.text(), "twoone one \n", 3000);
     }
 
+    // The first answer can get lost: nothing may be attached to a session yet
+    // that Plain is started in.
+    void aLostAnswerHoldsNothingUp()
+    {
+        Plain plain("a.txt", "one two\n");
+        plain.start();
+        QCOMPARE(plain.terminal.questions, 1);
+        plain.send("\x1b[I");
+        QCOMPARE(plain.terminal.questions, 1);
+        // Given up on, it's asked again.
+        QTest::qWait(400);
+        plain.send("\x1b[I");
+        QCOMPARE(plain.terminal.questions, 2);
+        plain.send("\x1b]10;rgb:4c/4f/69\x1b\\\x1b]11;rgb:ef/f1/f5\x1b\\\x1b[?62c");
+        QCOMPARE(plain.theme.background().name(), "#eff1f5");
+        // An answer that was only late still counts, the latest most.
+        plain.send("\x1b]10;rgb:a9/b1/d6\x1b\\\x1b]11;rgb:1a/1b/26\x1b\\\x1b[?62c");
+        QCOMPARE(plain.theme.background().name(), "#1a1b26");
+
+        // Nor does it get in the way of pasting.
+        Plain other("b.txt", "one two\n");
+        other.start().send({"\x1b[1;6C", ctrl('c'), End, ctrl('v'), "\x1b]52;c;aGk=\x1b\\\x1b[?62c"});
+        QCOMPARE(other.text(), "one twohi\n");
+        other.send({ctrl('v'), "\x1b[?62c"});
+        QCOMPARE(other.text(), "one twohione \n");
+    }
+
     // One that asks its user first can answer long after.
     void pastesALateAnswerWhereItWasAskedFor()
     {
         Plain plain("a.txt", "[]\n");
         plain.start().send({"\x1b[?62c", Right, ctrl('v'), "\x1b[?62c", End, "x", "\x1b]52;c;aGk=\x1b\\"});
         QCOMPARE(plain.text(), "[hi]x\n");
+        // That was all it had to say, so the next one is answered by itself.
+        plain.send({shift(Left), ctrl('c'), End, ctrl('v'), "\x1b[?62c"});
+        QCOMPARE(plain.text(), "[hi]xx\n");
     }
 
     void theTextMenuCutsAndPastes()
@@ -1547,6 +1586,17 @@ private slots:
     }
 
     // A file's name can hold what would be a command to the terminal.
+    // In the text a tab goes to its next stop. Anywhere else a real one would
+    // move all that's after it.
+    void aTabIsASpaceElsewhere()
+    {
+        Plain plain("a\tb.txt", "x\ty\n");
+        plain.start().send({ctrl('b'), ctrl('f'), "\x1b[200~x\ty\x1b[201~"});
+        QVERIFY2(plain.terminal.shows("x y"), qPrintable(plain.terminal.dump()));
+        QVERIFY2(plain.terminal.find("a b.txt").y() > 0 && plain.terminal.find("a b.txt", 20).y() > 0, qPrintable(plain.terminal.dump()));
+        QVERIFY(plain.terminal.shows("1 match"));
+    }
+
     void aNameCantCommandTheTerminal()
     {
         Plain plain("a\x1b]52;c;aGk=\x07.txt", "a\n");

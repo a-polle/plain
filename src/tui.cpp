@@ -984,16 +984,21 @@ void Tui::handle(const TerminalEvent &event) {
 // Asks, then asks for something every terminal answers: once that's here,
 // what else was coming is too.
 void Tui::query(Question question) {
-    if (m_console || (question == Question::Colors && m_questions.contains(question)))
+    // Its colors only once, unless the answer never came.
+    if (m_console || (question == Question::Colors && m_waiting.isActive() && m_questions.contains(question)))
         return;
     QByteArray asked;
     if (question == Question::Colors) {
+        m_questions.removeAll(question);
         asked = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
         for (int color : {1, 2, 3, 4, 5, 6, 15})
             asked += "\x1b]4;" + QByteArray::number(color) + ";?\x1b\\";
-        if (!m_ready)
+        if (!m_modern)
             asked += "\x1b[?u\x1b[>q";
     } else {
+        // What an earlier paste got late says nothing about this one.
+        if (!m_questions.contains(question))
+            m_pasteAnswered = false;
         asked = "\x1b]52;c;?\x1b\\";
     }
     m_questions << question;
@@ -1002,9 +1007,16 @@ void Tui::query(Question question) {
 }
 
 void Tui::answered() {
-    if (m_questions.isEmpty())
-        return;
-    if (m_questions.takeFirst() == Question::Clipboard) {
+    // What came with it says which question this is for, and any older than
+    // that got lost. With nothing, it's for the first: a terminal can keep its
+    // colors and its clipboard to itself.
+    Question question = m_questions.value(0, Question::Colors);
+    if (!m_answers.isEmpty())
+        question = Question::Colors;
+    else if (m_pasteAnswered && m_questions.contains(Question::Clipboard))
+        question = Question::Clipboard;
+    m_questions.remove(0, m_questions.indexOf(question) + 1);
+    if (question == Question::Clipboard) {
         // It keeps its clipboard to itself, or is asking the user about it
         // first: then what was copied here, or else what it may still say.
         if (!std::exchange(m_pasteAnswered, false) && !m_copied.isEmpty() && !m_pastes.isEmpty())
