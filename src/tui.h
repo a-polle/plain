@@ -5,6 +5,7 @@
 #include "terminalinput.h"
 #include "textfield.h"
 #include "textpane.h"
+#include "vim.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -119,6 +120,12 @@ private:
     void showFiles(bool withKeys);
     void hideFiles();
     void toggleWrap();
+    void toggleVim();
+    // Vim's cursor goes where the text's went without it, and the text's where
+    // Vim says.
+    void follow();
+    void place();
+    void askCommand();
     void askLine();
     static QString folderOf(const QString &path);
     static QString displayPath(const QString &path);
@@ -142,6 +149,7 @@ private:
 
     // FindBar.qml
     void showFind(bool replace);
+    void seek();
     void toggleFind(bool replace);
     void hideFind();
     void recount();
@@ -232,6 +240,7 @@ private:
     FileTree *m_files;
     QTextDocument m_textDocument;
     TextPane m_text;
+    Vim m_vim;
 
     Focus m_focus = Focus::Text;
     QString m_error;  // why something didn't happen, until it's dismissed
@@ -251,6 +260,7 @@ private:
     QPoint m_dragFrom;
 
     bool m_findShown = false;
+    bool m_findOnce = false;  // for Vim's /, which is over with Enter
     bool m_replacing = false;
     bool m_caseSensitive = false;
     QString m_replaced;

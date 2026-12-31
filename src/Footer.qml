@@ -15,6 +15,7 @@ Item {
     signal saveRequested()
     signal openRequested()
     signal helpRequested()
+    signal vimDismissed()
 
     implicitHeight: 32
 
@@ -39,10 +40,41 @@ Item {
             onClicked: footer.sidebarRequested()
         }
 
+        // Which of Vim's modes it's in, while its keys are on. A click turns
+        // them off, for whoever got here without meaning to.
+        Label {
+            id: mode
+            objectName: "vimMode"
+            visible: vim.on
+            height: 16
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: vim.mode + (vim.typed.length > 0 ? " " + vim.typed : "")
+            color: theme.foreground
+            opacity: 0.9
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Vim keys (Alt+V)")
+            Accessible.description: vim.mode
+            Accessible.onPressAction: if (visible && !win.modalOpen) footer.vimDismissed()
+            Tip {
+                visible: modeArea.containsMouse
+                text: mode.Accessible.name
+            }
+            MouseArea {
+                id: modeArea
+                anchors.fill: parent
+                anchors.margins: -6
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: footer.vimDismissed()
+            }
+        }
+
         Label {
             id: path
             opacity: 0.55
             width: Math.min(implicitWidth, parent.width
+                - (mode.visible ? mode.width + parent.spacing : 0)
                 - (lock.visible ? lock.width + parent.spacing : 0)
                 - (sidebarButton.visible ? sidebarButton.width + parent.spacing : 0))
             height: 16

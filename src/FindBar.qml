@@ -14,6 +14,10 @@ Rectangle {
     property string replaced: ""
     property int matches: 0
 
+    // Opened by Vim's /, which is over with Enter: n goes on from there.
+    property bool once: false
+    property alias text: findField.text
+
     // Counted when the search changes, and a moment after the text stops
     // changing rather than on every keystroke, since it searches the whole file.
     function recount() { matches = visible ? editing.matchCount(findField.text, caseSensitive) : 0 }
@@ -33,7 +37,14 @@ Rectangle {
     implicitHeight: column.implicitHeight + 12
     color: theme.darkBackground
 
+    function seek() {
+        editor.area.deselect()
+        show(false)
+        once = true
+    }
+
     function show(replace) {
+        once = false
         replacing = replace
         replaced = ""
         const area = editor.area
@@ -56,9 +67,18 @@ Rectangle {
             show(replace)
     }
 
+    // Vim's cursor is on a character, not around a match: on the one found, or
+    // back where / was pressed.
     function hide() {
         recountLater.stop()
         visible = false
+        if (vim.on) {
+            vim.search(findField.text, caseSensitive, false)
+            if (once)
+                editor.place()
+            else
+                editor.area.cursorPosition = editor.area.selectionStart
+        }
         editor.focusText()
     }
 
@@ -108,7 +128,10 @@ Rectangle {
     // Ctrl+Enter replaces all from either.
     function submit(event, replace) {
         const backward = event.modifiers & Qt.ShiftModifier
-        if (replacing && (event.modifiers & Qt.ControlModifier))
+        if (once) {
+            vim.search(findField.text, caseSensitive, true)
+            hide()
+        } else if (replacing && (event.modifiers & Qt.ControlModifier))
             replaceAll()
         else if (replace)
             replaceOne(backward)

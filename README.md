@@ -71,6 +71,22 @@ What's inside of something else is colored as what it is: the script in a page, 
 
 A language is an entry in `src/language.cpp` and a sample in `tests/languages.txt`, with no library behind it.
 
+## Vim keys
+
+Alt+V turns Vim's keys on, in the window and in the terminal, and off again. They're off until you do, and Plain remembers. The footer says which mode you're in, and a click on that turns them off too.
+
+They do what Neovim's do:
+
+- **Moving:** `h` `j` `k` `l`, `w` `b` `e` `ge` and `W` `B` `E`, `0` `^` `$`, `gg` `G` `42G`, `f` `F` `t` `T` with `;` and `,`, `{` `}` `%`, `H` `M` `L`, `zz` `zt` `zb`, Ctrl+D and Ctrl+U, `/` `?` `n` `N` `*` `#`.
+- **Changing:** `d` `c` `y` `>` `<` `gu` `gU` `g~`, and `gc` for comments, with any of those or twice for the line. `x` `s` `r` `~` `J` `D` `C` `Y`, `p` `P`, `u` and Ctrl+R, and `.` to do it again.
+- **What the cursor is in:** `iw` `aw` `iW` `aW` `ip` `ap`, `i"` `a"` and the other quotes, `i(` `a(` and the other brackets.
+- **Typing and selecting:** `i` `a` `I` `A` `o` `O`, `v` `V`.
+- **Commands:** `:w` `:q` `:wq` `:x` `:q!` `:42`, `ZZ` `ZQ`.
+
+Plain's own keys work in every mode, so Ctrl+S still saves and Ctrl+V still pastes. What you yank goes on the clipboard. What you delete doesn't, so it can't take the place of what you were about to paste.
+
+Not here: selecting a block, macros, marks, named registers and `:s`. Ctrl+H finds and replaces.
+
 ## Files
 
 Ctrl+B shows the files of the open file's folder, with the keys in them, and hides them again; opening Plain on a folder starts with them shown. Ctrl+Tab moves between the files and the text.
@@ -92,11 +108,12 @@ In the files, Enter opens a file, asking first about unsaved changes. F2 renames
 | Ctrl+/ | Comment or uncomment |
 | Tab / Shift+Tab | Indent / outdent |
 | Alt+Z | Word wrap |
+| Alt+V | Vim keys on / off |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Text size |
 | Ctrl+B / Ctrl+Tab | Show or hide the files / move between files and text |
 | F1 | Every shortcut |
 
-Text starts at the desktop's text size and follows it. The size you set with Ctrl+Plus and Ctrl+Minus and word wrap, on to start with, are remembered in `~/.config/plain/settings.conf`. Nothing else is a setting.
+Text starts at the desktop's text size and follows it. The size you set with Ctrl+Plus and Ctrl+Minus, word wrap, on to start with, and Vim's keys, off to start with, are remembered in `~/.config/plain/settings.conf`. Nothing else is a setting.
 
 ## Install
 

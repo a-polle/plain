@@ -191,6 +191,15 @@ void TextPane::showCursor(bool withContext) {
     scrollTo(corner);
 }
 
+QPair<int, int> TextPane::shown() const {
+    const auto line = [this](int row) { return m_document->findBlock(positionAt({0, row})).blockNumber() + 1; };
+    return {line(qMax(1, m_corner.y())), line(qMin(rowCount(), m_corner.y() + m_height - 1))};
+}
+
+void TextPane::place(double share) {
+    scrollTo({m_corner.x(), cellOf(m_block < 0 ? m_cursor.position() : m_block).y() - int(share * (m_height - 1))});
+}
+
 void TextPane::keepPlace(const std::function<void()> &change) {
     const int row = cellOf(m_cursor.position()).y();
     const bool inView = row >= m_corner.y() && row < m_corner.y() + m_height;
@@ -432,9 +441,10 @@ void TextPane::timerEvent(QTimerEvent *event) {
 void TextPane::paint(Canvas &canvas, bool focused, Spot spot) {
     const Theme &theme = canvas.theme;
     const QPoint text(m_area.x() + m_gutter, m_area.y());
-    const QPoint caret = cellOf(m_cursor.position());
+    const int current = m_block < 0 ? m_cursor.position() : m_block;
+    const QPoint caret = cellOf(current);
     const int selectionStart = m_cursor.selectionStart(), selectionEnd = m_cursor.selectionEnd();
-    const int currentLine = m_cursor.blockNumber();
+    const int currentLine = m_document->findBlock(current).blockNumber();
 
     // The current row, faintly, from just before the text to the scrollbar.
     if (selectionStart == selectionEnd && caret.y() >= m_corner.y() && caret.y() < m_corner.y() + m_height)

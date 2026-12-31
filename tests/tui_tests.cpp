@@ -1624,6 +1624,85 @@ private slots:
         QCOMPARE(plain.terminal.title, QStringLiteral("a ]52;c;aGk= .txt — Text Editor"));
     }
 
+    // Vim's keys, in the terminal's own way: its cursor is the block or the bar.
+    void vimInTheTerminal()
+    {
+        Plain plain("a.txt", "one two\nthree\n");
+        plain.start();
+        QVERIFY(!plain.terminal.shows("NORMAL"));
+        plain.send(alt('v'));
+        QVERIFY(plain.terminal.shows("NORMAL"));
+        QVERIFY(plain.sent.contains("\x1b[2 q"));
+        plain.send({"w", "x"});
+        QCOMPARE(plain.text(), "one wo\nthree\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("wo"));
+        plain.send({"2", "c"});
+        QVERIFY(plain.terminal.shows("NORMAL 2c"));
+        plain.send({"w", "four"});
+        QVERIFY(plain.terminal.shows("INSERT"));
+        QVERIFY(plain.sent.endsWith("\x1b[?2026l") && plain.sent.lastIndexOf("\x1b[5 q") > plain.sent.lastIndexOf("\x1b[2 q"));
+        QCOMPARE(plain.text(), "one four\n");
+        plain.send({Escape, "u"});
+        QCOMPARE(plain.text(), "one wo\nthree\n");
+        // The block's on the last character it takes, which is copied too.
+        plain.send({"0", "v", "e"});
+        QVERIFY(plain.terminal.shows("VISUAL"));
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("one") + QPoint(2, 0));
+        plain.send("y");
+        QCOMPARE(plain.terminal.clipboard, "one");
+        QVERIFY(plain.terminal.shows("NORMAL"));
+        // A click past the end of a line is on its last.
+        plain.click(QPoint(40, 2));
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("three") + QPoint(4, 0));
+
+        // Found from where it was asked, and back there with Escape.
+        plain.send({"g", "g", "/", "thr"});
+        QVERIFY(plain.terminal.shows("1 match"));
+        plain.send(Enter);
+        QVERIFY(!plain.terminal.shows("1 match"));
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("three"));
+        plain.send({"g", "g", "/", "thr", Escape});
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("one wo"));
+
+        // Commands.
+        plain.send({":", "2", Enter, "x", ":", "w", Enter});
+        QCOMPARE(read(plain.path), "one wo\nhree\n");
+        plain.send({":", "nope", Enter});
+        QVERIFY(plain.terminal.shows("Plain has no :nope"));
+        plain.send({Escape, "x", ":", "q", Enter});
+        QVERIFY(!plain.closed && plain.terminal.shows("Unsaved changes"));
+        plain.send({Escape, "Z", "Z"});
+        QVERIFY(plain.closed);
+        QCOMPARE(read(plain.path), "one wo\nree\n");
+        // It's remembered, until a click on it.
+        Plain again("a.txt", "one\n");
+        QDir().mkpath(again.home.filePath(".config/plain"));
+        QFile::copy(plain.home.filePath(".config/plain/settings.conf"), again.home.filePath(".config/plain/settings.conf"));
+        again.start();
+        again.send(alt('v'));
+        QVERIFY(again.terminal.shows("NORMAL"));
+        again.click("NORMAL");
+        QVERIFY(!again.terminal.shows("NORMAL"));
+    }
+
+    // Most terminals send Escape and a letter the way they send Alt and it.
+    void escapeAndALetterAreNoAlt()
+    {
+        const QMap<QByteArray, QString> means{{"\x1bv", "VISUAL"}, {"\x1b:", "Command"}, {"\x1bO", "INSERT"}, {"\x1bx", "NORMAL"}};
+        for (auto each = means.begin(); each != means.end(); ++each) {
+            Plain plain("a.txt", "one\n");
+            plain.start().send({alt('v'), "i", "z", each.key()});
+            // An O could still be the start of another key.
+            QTRY_COMPARE_WITH_TIMEOUT(plain.text(), each.key() == "\x1bO" ? "\nzone\n" : each.key() == "\x1bx" ? "one\n" : "zone\n", 3000);
+            plain.show();
+            QVERIFY2(plain.terminal.shows(each.value()), qPrintable(plain.terminal.dump()));
+        }
+        // One that can tell them apart means what it says.
+        Plain plain("a.txt", "one\n");
+        plain.start().send({"\x1b[?1u", alt('v'), "i", "\x1b[118;3u"});
+        QVERIFY(!plain.terminal.shows("INSERT") && !plain.terminal.shows("VISUAL"));
+    }
+
     // The Linux console: sixteen colors, and nothing it would print instead
     // of doing.
     void theConsoleGetsWhatItKnows()

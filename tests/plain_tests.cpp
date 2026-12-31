@@ -1,4 +1,5 @@
 #include <QAccessible>
+#include <QClipboard>
 #include <QDir>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -49,6 +50,7 @@
 #include "language.h"
 #include "theme.h"
 #include "translator.h"
+#include "vim.h"
 
 namespace {
 
@@ -2696,6 +2698,398 @@ private slots:
                                    << "<script type=\"importmap\">\n{}\n</script>\n<!-- <p> -->\n";
     }
 
+    void doesWhatVimDoes_data()
+    {
+        QTest::addColumn<QString>("keys");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        const QStringList lines = QString::fromUtf8(read(QFINDTESTDATA("vim.txt"))).split('\n');
+        for (qsizetype i = 4; i + 2 < lines.size(); i += 4)
+            QTest::addRow("%s, line %d", qPrintable(lines.at(i)), int(i + 1)) << lines.at(i) << lines.at(i + 1) << lines.at(i + 2);
+    }
+
+    void doesWhatVimDoes()
+    {
+        QFETCH(QString, keys);
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        QString content = before;
+        content.replace("\\n", "\n");
+        const int position = int(content.indexOf('|'));
+        // With a final newline as files have it, and without.
+        for (const char *end : {"\n", ""}) {
+            VimText plain(content.left(position) + content.mid(position + 1) + end, position);
+            plain.type(keys);
+            QCOMPARE(plain.shown(), after + (*end ? "\\n" : ""));
+            QCOMPARE(plain.vim.mode(), "NORMAL");
+        }
+    }
+
+    // Whoever turned them on by accident can still save, undo and get out.
+    void vimLeavesPlainsKeysAlone()
+    {
+        VimText plain("one two\n");
+        for (const char *mode : {"NORMAL", "INSERT", "VISUAL"}) {
+            plain.type(*mode == 'I' ? "i" : *mode == 'V' ? "<Esc>v" : "");
+            QCOMPARE(plain.vim.mode(), mode);
+            for (int key : {Qt::Key_S, Qt::Key_Z, Qt::Key_C, Qt::Key_V, Qt::Key_X, Qt::Key_A, Qt::Key_F, Qt::Key_B, Qt::Key_W, Qt::Key_O})
+                QVERIFY(!plain.vim.key(key, Qt::ControlModifier, {}, plain.cursor.anchor(), plain.cursor.position()));
+            QVERIFY(!plain.vim.key(Qt::Key_V, Qt::AltModifier, "v", plain.cursor.anchor(), plain.cursor.position()));
+            QVERIFY(!plain.vim.key(Qt::Key_F1, 0, {}, plain.cursor.anchor(), plain.cursor.position()));
+            QCOMPARE(plain.vim.mode(), mode);
+        }
+        plain.type("<Esc>");
+        // What means nothing to Vim types nothing either, nor does Tab.
+        plain.type("Q\\é");
+        plain.key(Qt::Key_Tab, "\t");
+        QCOMPARE(plain.text.toPlainText(), "one two\n");
+        // With nothing left to put away, Escape is the view's.
+        plain.type("2d");
+        QCOMPARE(plain.vim.typed(), "2d");
+        QVERIFY(plain.vim.key(Qt::Key_Escape, 0, {}, plain.cursor.position(), plain.cursor.position()));
+        QCOMPARE(plain.vim.typed(), "");
+        QVERIFY(!plain.vim.key(Qt::Key_Escape, 0, {}, plain.cursor.position(), plain.cursor.position()));
+        // Off, they're all the view's.
+        plain.vim.setOn(false);
+        QVERIFY(!plain.vim.key(Qt::Key_X, 0, "x", 0, 0));
+        QCOMPARE(plain.vim.mode(), "");
+        QCOMPARE(plain.vim.block(), -1);
+    }
+
+    void vimYanksToTheClipboard()
+    {
+        VimText plain("one two\nthree\n");
+        plain.type("yw");
+        QCOMPARE(plain.copied, "one ");
+        plain.type("yy");
+        QCOMPARE(plain.copied, "one two\n");
+        // What's deleted stays here: it would take the place of what's about to
+        // be pasted over it. Unless it's asked for.
+        plain.type("dwx");
+        QCOMPARE(plain.copied, "one two\n");
+        plain.type("\"+dd");
+        QCOMPARE(plain.copied, "wo\n");
+        // The last line that goes leaves an empty one, as the file has to end.
+        plain.type("\"_dd");
+        QCOMPARE(plain.shown(), "|\\n");
+        plain.type("p");
+        QCOMPARE(plain.shown(), "\\n|wo\\n");
+
+        // With nothing to put back, or asked to, it's what was copied elsewhere,
+        // which the view pastes.
+        for (const char *keys : {"p", "yl\"+p"}) {
+            VimText other("ab\n");
+            int at = -1;
+            connect(&other.vim, &Vim::pasteRequested, &other.text, [&](int position) { at = position; });
+            other.type(keys);
+            QCOMPARE(at, 1);
+            QCOMPARE(other.text.toPlainText(), "ab\n");
+        }
+    }
+
+    void vimFollowsTheCursor()
+    {
+        VimText plain("one two\n\nthree\n", 0);
+        // A click past the end of a line is on its last character; on an empty
+        // one there's nowhere else.
+        plain.vim.moved(7, 7);
+        QCOMPARE(plain.vim.position(), 6);
+        plain.vim.moved(8, 8);
+        QCOMPARE(plain.vim.position(), 8);
+        // A selection made with the mouse is Visual mode's, either way around.
+        plain.vim.moved(0, 3);
+        QCOMPARE(plain.vim.mode(), "VISUAL");
+        QCOMPARE(plain.vim.block(), 2);
+        plain.vim.moved(3, 0);
+        QCOMPARE(plain.vim.block(), 0);
+        plain.cursor.setPosition(3);
+        plain.cursor.setPosition(0, QTextCursor::KeepAnchor);
+        plain.type("d");
+        QCOMPARE(plain.shown(), "| two\\n\\nthree\\n");
+        QCOMPARE(plain.vim.mode(), "NORMAL");
+        plain.vim.moved(0, 2);
+        plain.vim.moved(2, 2);
+        QCOMPARE(plain.vim.mode(), "NORMAL");
+    }
+
+    void vimScrollsByWhatsShown()
+    {
+        QStringList lines;
+        for (int i = 1; i <= 50; ++i)
+            lines << QString("line %1").arg(i);
+        VimText plain(lines.join('\n') + '\n');
+        plain.vim.shows(1, 20);
+        int scrolled = 0;
+        connect(&plain.vim, &Vim::scrollRequested, &plain.text, [&](int lines) { scrolled = lines; });
+        plain.key(Qt::Key_D, {}, Qt::ControlModifier);
+        QCOMPARE(scrolled, 10);
+        QCOMPARE(plain.cursor.blockNumber(), 10);
+        plain.key(Qt::Key_U, {}, Qt::ControlModifier);
+        QCOMPARE(scrolled, -10);
+        QCOMPARE(plain.cursor.blockNumber(), 0);
+        plain.type("L");
+        QCOMPARE(plain.cursor.blockNumber(), 19);
+        plain.type("M");
+        QCOMPARE(plain.cursor.blockNumber(), 9);
+        plain.type("3H");
+        QCOMPARE(plain.cursor.blockNumber(), 2);
+        // Selecting, and not past the last line.
+        plain.type("GkV");
+        plain.key(Qt::Key_PageDown);
+        plain.type("d");
+        QCOMPARE(plain.text.blockCount(), 49);
+        QCOMPARE(plain.cursor.block().text(), "line 48");
+    }
+
+    void vimTakesCommands()
+    {
+        VimText plain("one\n  two\nthree\n");
+        QStringList asked;
+        connect(&plain.vim, &Vim::saveRequested, &plain.text, [&] { asked << "save"; });
+        connect(&plain.vim, &Vim::closeRequested, &plain.text, [&] { asked << "close"; });
+        connect(&plain.vim, &Vim::discardRequested, &plain.text, [&] { asked << "discard"; });
+        connect(&plain.vim, &Vim::saveAndCloseRequested, &plain.text, [&](bool unmodified) { asked << (unmodified ? "save anyway and close" : "save and close"); });
+        for (const char *command : {"w", "q", "q!", "wq", "x", " wa ", "qa!"}) {
+            QCOMPARE(plain.vim.problemWith(command), "");
+            plain.vim.command(command);
+        }
+        plain.type("ZZZQ");
+        QCOMPARE(asked, QStringList({"save", "close", "discard", "save anyway and close", "save and close", "save", "discard", "save and close", "discard"}));
+        plain.vim.command("2");
+        QCOMPARE(plain.vim.position(), 6);
+        plain.vim.command("$");
+        QCOMPARE(plain.vim.position(), 10);
+        plain.vim.command("99");
+        QCOMPARE(plain.vim.position(), 10);
+        QCOMPARE(plain.vim.problemWith("%s/a/b/"), "Plain has no :%s/a/b/");
+        plain.vim.command("%s/a/b/");
+        QCOMPARE(asked.size(), 9);
+    }
+
+    void vimUndoesWhatWasTypedInOneGo()
+    {
+        VimText plain("one\n");
+        plain.type("A two<CR>three<CR>four<Esc>");
+        QCOMPARE(plain.text.toPlainText(), "one two\nthree\nfour\n");
+        plain.type("u");
+        QCOMPARE(plain.shown(), "|one\\n");
+        plain.key(Qt::Key_R, {}, Qt::ControlModifier);
+        QCOMPARE(plain.text.toPlainText(), "one two\nthree\nfour\n");
+        // And what a period types is what was typed.
+        plain.type("uA!<Esc>o.<Esc>k.");
+        QCOMPARE(plain.text.toPlainText(), "one!\n.\n.\n");
+    }
+
+    // One can take several to write, and half of one would damage the file.
+    void vimKeepsCharactersWhole()
+    {
+        const QString family = QStringLiteral("👩‍👩‍👧"), accent = QStringLiteral("e\u0301");
+        const QList<QStringList> cases{{"a😀b\n", "l", "x", "ab\n"},
+                                       {"😀😀\n", "$", "x", "😀\n"},
+                                       {family + " x\n", "d", "w", "x\n"},
+                                       {"a" + family + "b\n", "e", "x", "a" + family + "\n"},
+                                       {accent + "x\n", "x", "", "x\n"},
+                                       {"a😀" + accent + "\n", "v$", "r-", "---\n"},
+                                       {"a\u00a0b\n", "yy", "p", "a\u00a0b\na\u00a0b\n"},
+                                       {"a\u00a0b\n", "gU", "U", "A\u00a0B\n"}};
+        for (const QStringList &each : cases) {
+            VimText plain(each.at(0));
+            plain.type(each.at(1) + each.at(2));
+            QCOMPARE(QString::fromUtf8(Document::encode(&plain.text, false, false)), each.at(3));
+        }
+        // As a key, too: what's put, and what's looked for.
+        VimText plain("abc😀d\n");
+        plain.type("f");
+        plain.key(0, "😀");
+        QCOMPARE(plain.vim.position(), 3);
+        plain.type("0t");
+        plain.key(0, "😀");
+        QCOMPARE(plain.vim.position(), 2);
+        plain.type("02r");
+        plain.key(0, family);
+        QCOMPARE(plain.text.toPlainText(), family + family + "c😀d\n");
+        QCOMPARE(plain.vim.under(), family);
+    }
+
+    // A count is for what's typed, and not for what else happens meanwhile.
+    void vimRepeatsOnlyWhatWasTyped()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("a.txt"), "one two one\n");
+        VimText plain("");
+        QVERIFY(plain.doc.open(dir.filePath("a.txt")));
+        plain.type("3ix");
+        write(dir.filePath("a.txt"), "another\n");
+        plain.doc.reload();
+        QCOMPARE(plain.text.toPlainText(), "another\n");
+        plain.type("<Esc>");
+        QCOMPARE(plain.text.toPlainText(), "another\n");
+        plain.type("uugg03ix");
+        plain.editing.replaceAll("one", "1", false);
+        plain.type("<Esc>");
+        QCOMPARE(plain.text.toPlainText(), "x1 two 1\n");
+        // As much as Plain could still open, and no more.
+        VimText large(QString(500000, 'a') + "\n");
+        large.type("yy99999p");
+        QVERIFY(large.text.characterCount() < 6000000);
+    }
+
+    void vimReadsButDoesntWriteAFileThatCantBe()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("a.txt");
+        write(path, "one two\nthree\n");
+        QFile::setPermissions(path, QFile::ReadOwner);
+        if (::geteuid() == 0)
+            QSKIP("root can write to any file");
+        VimText plain("");
+        QVERIFY(plain.doc.open(path));
+        QVERIFY(!plain.doc.editable());
+        QSignalSpy changes(&plain.text, &QTextDocument::contentsChanged);
+        plain.type("wxddpJ~rzoOiaAIcwSCs>>gUw.uvdvc<Esc>Vp");
+        QCOMPARE(plain.text.toPlainText(), "one two\nthree\n");
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(plain.vim.mode(), "NORMAL");
+        plain.type("ggwyw");
+        QCOMPARE(plain.copied, "two");
+    }
+
+    // The whole window: what's asked of it, and where it puts the cursor.
+    void vimInTheWindow()
+    {
+        PlainWindow plain;
+        write(plain.path("root/a.conf"), "one two\nthree = 3\n");
+        QVERIFY(plain.load("root/a.conf", {}));
+        QObject *area = plain.item("editorView")->property("area").value<QObject *>();
+        QObject *mode = plain.item("vimMode"), *block = plain.item("vimBlock");
+        const auto text = [&] { return area->property("text").toString(); };
+        const auto at = [&] { return area->property("cursorPosition").toInt(); };
+        connect(&plain.vim, &Vim::copied, this, [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
+
+        // Off until it's asked for.
+        QVERIFY(!mode->property("visible").toBool() && !block->property("visible").toBool());
+        plain.type("x");
+        QCOMPARE(text(), "xone two\nthree = 3\n");
+        plain.key(Qt::Key_Z, Qt::ControlModifier);
+        plain.key(Qt::Key_V, Qt::AltModifier);
+        QCOMPARE(mode->property("text").toString(), "NORMAL");
+        QVERIFY(block->property("visible").toBool());
+
+        plain.type("wx");
+        QCOMPARE(text(), "one wo\nthree = 3\n");
+        // The block is over the character, as wide as it is.
+        const QRectF there = block->property("at").toRectF();
+        QCOMPARE(block->property("x").toReal(), there.x());
+        QVERIFY(block->property("width").toReal() > 4);
+        QRectF expected;
+        QMetaObject::invokeMethod(area, "positionToRectangle", Q_RETURN_ARG(QRectF, expected), Q_ARG(int, 4));
+        QCOMPARE(there, expected);
+        plain.type("2c");
+        QCOMPARE(mode->property("text").toString(), "NORMAL 2c");
+        plain.type("wfour");
+        QCOMPARE(mode->property("text").toString(), "INSERT");
+        QVERIFY(!block->property("visible").toBool());
+        QCOMPARE(text(), "one four = 3\n");
+        plain.key(Qt::Key_Escape);
+        QCOMPARE(at(), 7);
+        plain.type("u");
+        QCOMPARE(text(), "one wo\nthree = 3\n");
+
+        // Selecting takes in the character it's on, for Plain's own keys too.
+        plain.type("gg0ve");
+        QCOMPARE(mode->property("text").toString(), "VISUAL");
+        QCOMPARE(area->property("selectedText").toString(), "one");
+        plain.key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), "one");
+        plain.type("V");
+        QCOMPARE(area->property("selectedText").toString(), "one wo\n");
+        QCOMPARE(plain.item("editorView")->property("currentLine").toInt(), 1);
+        plain.key(Qt::Key_Escape);
+        QCOMPARE(at(), 2);
+        // A dead key's character comes from an input method, and is a key too;
+        // in Insert mode it's text.
+        const auto compose = [&](const char *text) {
+            QInputMethodEvent event;
+            event.setCommitString(text);
+            QCoreApplication::sendEvent(area, &event);
+        };
+        compose("^");
+        QCOMPARE(at(), 0);
+        plain.type("i");
+        compose("^");
+        QCOMPARE(text(), "^one wo\nthree = 3\n");
+        plain.key(Qt::Key_Escape);
+        plain.type("u");
+        plain.type("$\"+p");
+        QCOMPARE(text(), "one woone\nthree = 3\n");
+        plain.type("yy");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "one woone\n");
+
+        // Found from where it was asked, and n goes on.
+        plain.type("gg0/one");
+        QVERIFY(plain.item("findBar")->property("visible").toBool());
+        plain.key(Qt::Key_Return);
+        QVERIFY(!plain.item("findBar")->property("visible").toBool());
+        QCOMPARE(at(), 6);
+        QCOMPARE(area->property("selectedText").toString(), "");
+        plain.type("n");
+        QCOMPARE(at(), 0);
+        // Escape goes back there; Plain's own find bar works as ever.
+        plain.type("j/one");
+        plain.key(Qt::Key_Escape);
+        QCOMPARE(at(), 10);
+        plain.key(Qt::Key_F, Qt::ControlModifier);
+        plain.type("three");
+        plain.key(Qt::Key_Escape);
+        QCOMPARE(mode->property("text").toString(), "NORMAL");
+        QCOMPARE(at(), 10);
+
+        // Commands, saving among them.
+        plain.type(":2");
+        plain.key(Qt::Key_Return);
+        QTRY_VERIFY(plain.editorFocused());
+        plain.type("x:w");
+        plain.key(Qt::Key_Return);
+        QTRY_COMPARE(read(plain.path("root/a.conf")), "one woone\nhree = 3\n");
+        plain.type("x:nonsense");
+        plain.key(Qt::Key_Return);
+        QVERIFY(!plain.editorFocused());
+        plain.key(Qt::Key_Escape);
+        QTRY_VERIFY(plain.editorFocused());
+        // Closing asks about what isn't saved.
+        plain.type(":q");
+        plain.key(Qt::Key_Return);
+        QTRY_VERIFY(plain.item("unsaved")->property("opened").toBool());
+        plain.key(Qt::Key_Escape);
+        QTRY_VERIFY(plain.editorFocused());
+
+        // It's remembered, and the footer turns it off as well.
+        auto *label = qobject_cast<QQuickItem *>(mode);
+        QTest::mouseClick(plain.window, Qt::LeftButton, {}, label->mapToScene(QPointF(4, 8)).toPoint());
+        QVERIFY(!plain.vim.on());
+        plain.key(Qt::Key_V, Qt::AltModifier);
+        PlainWindow again;
+        QDir().mkpath(again.path("config/plain"));
+        write(again.path("config/plain/settings.conf"), "[General]\nvim=true\n");
+        QVERIFY(again.load("root/a.conf", {}));
+        QCOMPARE(again.item("vimMode")->property("text").toString(), "NORMAL");
+    }
+
+    void vimSavesAndCloses()
+    {
+        const QMap<QByteArray, QByteArray> leaves{{"xZZ", "\n"}, {"x:wq\r", "\n"}, {"x:x\r", "\n"},
+                                                  {"xZQ", "a\n"}, {"x:q!\r", "a\n"}, {":q\r", "a\n"}};
+        for (auto each = leaves.begin(); each != leaves.end(); ++each) {
+            PlainWindow plain;
+            QVERIFY(plain.load("root/a.conf", {}));
+            plain.key(Qt::Key_V, Qt::AltModifier);
+            for (const char c : each.key())
+                c == '\r' ? plain.key(Qt::Key_Return) : QTest::keyClick(plain.window, c);
+            QTRY_VERIFY2(!plain.window->isVisible(), each.key());
+            QCOMPARE(read(plain.path("root/a.conf")), each.value());
+        }
+    }
+
     void leavesVeryLongLinesUncolored()
     {
         // A document reports its changes only once it has a layout, which the
@@ -3268,6 +3662,81 @@ private:
         }
     };
 
+    // Vim's keys, on a text by itself. What a view does with those they leave
+    // to it is done here as it does it.
+    struct VimText {
+        QTextDocument text;
+        Document doc;
+        Editing editing{&doc};
+        Vim vim{&doc, &editing};
+        QTextCursor cursor;
+        QString copied;
+
+        explicit VimText(const QString &content, int position = 0)
+        {
+            text.documentLayout();
+            doc.attachDocument(&text);
+            text.setPlainText(content);
+            text.clearUndoRedoStacks();
+            vim.setOn(true);
+            vim.shows(1, 10);
+            cursor = QTextCursor(&text);
+            cursor.setPosition(position);
+            QObject::connect(&vim, &Vim::copied, &text, [this](const QString &text) { copied = text; });
+        }
+        void place()
+        {
+            cursor.setPosition(vim.anchor());
+            cursor.setPosition(vim.position(), QTextCursor::KeepAnchor);
+        }
+        void key(int key, const QString &typed = {}, int modifiers = 0)
+        {
+            if (vim.key(key, modifiers, typed, cursor.anchor(), cursor.position()))
+                return place();
+            if (key == Qt::Key_Return)
+                cursor.setPosition(editing.newline(cursor.selectionStart(), cursor.selectionEnd()));
+            else if (key == Qt::Key_Backspace)
+                cursor.deletePreviousChar();
+            else if (!typed.isEmpty() && typed.at(0).isPrint())
+                cursor.insertText(typed);
+            vim.moved(cursor.anchor(), cursor.position());
+        }
+        // What's typed at the find bar goes there.
+        VimText &type(const QString &keys)
+        {
+            bool finding = false;
+            QString sought;
+            const auto asked = QObject::connect(&vim, &Vim::findRequested, &text, [&] { finding = true; });
+            for (qsizetype i = 0; i < keys.size();) {
+                const auto is = [&](const char *name) {
+                    const bool here = QStringView(keys).sliced(i).startsWith(QLatin1String(name));
+                    i += here ? qstrlen(name) : 0;
+                    return here;
+                };
+                if (is("<Esc>")) {
+                    key(Qt::Key_Escape);
+                } else if (is("<C-r>")) {
+                    key(Qt::Key_R, {}, Qt::ControlModifier);
+                } else if (is("<CR>")) {
+                    if (std::exchange(finding, false)) {
+                        vim.search(std::exchange(sought, {}), false, true);
+                        place();
+                    } else {
+                        key(Qt::Key_Return, "\r");
+                    }
+                } else if (const QString typed = keys.at(i++); finding) {
+                    sought += typed;
+                } else {
+                    key(typed.at(0).toUpper().unicode(), typed);
+                }
+            }
+            QObject::disconnect(asked);
+            return *this;
+        }
+        // With the cursor at |, and the ends of lines as \\n.
+        QString shown() const { return text.toPlainText().insert(cursor.position(), '|').replace('\n', "\\n"); }
+    };
+
     // Main.qml as main.cpp loads it, over a folder with a.conf and b.conf
     // in root/, with settings, fonts.conf and the trash kept in the temporary
     // folder: the theme finds fonts.conf through XDG_CONFIG_HOME.
@@ -3280,6 +3749,7 @@ private:
         PortalFilePicker picker;
         FileTree files;
         Launcher launcher;
+        Vim vim{&doc, &editing};
         QQmlApplicationEngine engine;
         QQuickWindow *window = nullptr;
         int startLine = 0;
@@ -3305,6 +3775,7 @@ private:
             context->setContextProperty("picker", &picker);
             context->setContextProperty("files", &files);
             context->setContextProperty("launcher", &launcher);
+            context->setContextProperty("vim", &vim);
             context->setContextProperty("startPath", file.isEmpty() ? QString() : path(file));
             context->setContextProperty("startLine", startLine);
             context->setContextProperty("startFolder", folder.isEmpty() ? QString() : path(folder));
