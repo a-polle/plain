@@ -185,8 +185,10 @@ int Vim::positionAt(const QTextBlock &line, int column, bool past) const {
     return past ? position : settled(position);
 }
 
-// Normal mode is on a character, so never past a line's last.
+// Normal mode is on a character, so never past a line's last, nor on the empty
+// line after the last newline.
 int Vim::settled(int position) const {
+    position = qMin(position, end());
     return at(position) == '\n' && startOf(position) < position ? previous(position) : position;
 }
 
@@ -290,7 +292,13 @@ void Vim::moved(int anchor, int position) {
         m_cursor = anchor < position ? previous(position) : position;
     } else {
         m_mode = Mode::Normal;
-        m_cursor = m_shownAnchor = m_shownPosition = settled(position);
+        // Below the last line is on it, in the column it was in.
+        const bool below = position > end();
+        m_cursor = m_shownAnchor = m_shownPosition = below ? positionAt(lastLine(), m_column, false) : settled(position);
+        if (below) {
+            emit changed();
+            return;
+        }
     }
     m_column = columnOf(m_cursor);
     emit changed();
@@ -321,7 +329,7 @@ Vim::Parsed Vim::parse(const QString &typed, bool selecting, Command *command) {
             while (i < typed.size() && typed.at(i) >= '0' && typed.at(i) <= '9')
                 number = qMin(number * 10 + typed.at(i++).digitValue(), 99999);
         if (number > 0)
-            command->count = qMin(qMax(1, command->count) * number, 99999);
+            command->count = int(qMin(qint64(qMax(1, command->count)) * number, qint64(99999)));
     };
     // One character, or two after a g, a z or a Z.
     const auto name = [&](QString *name) {
@@ -423,7 +431,7 @@ bool Vim::runPlain(const Command &command) {
     };
 
     if (name == "/" || name == "?") {
-        m_searchBackward = name == "?";
+        m_seeksBackward = name == "?";
         m_searchFrom = m_cursor;
         emit findRequested();
     } else if (name == ":") {
@@ -467,7 +475,10 @@ bool Vim::runPlain(const Command &command) {
         other.lines = true;
         run(other);
     } else if (name == "p" || name == "P") {
-        put(command, name == "p");
+        if (asks(command))
+            emit pasteRequested({command, cursorAt(m_cursor, m_cursor), false, false, text()->revision()});
+        else
+            put(command, m_store);
         m_last = {command, {}};
     } else if (name == "J") {
         const int first = text()->findBlock(m_cursor).blockNumber(), lines = qMax(2, command.count);
@@ -579,7 +590,14 @@ void Vim::runSelecting(const Command &command) {
         return;
     }
     if (name == "p" || name == "P") {
-        putOver(command, lines ? startOf(from) : from, lines ? endOf(to) : at(to) == '\n' && to < end() ? to + 1 : next(to), lines);
+        from = lines ? startOf(from) : from;
+        to = lines ? endOf(to) : at(to) == '\n' && to < end() ? to + 1 : next(to);
+        // Nothing goes until there's something to put there.
+        go(from);
+        if (asks(command))
+            emit pasteRequested({command, cursorAt(from, to), true, lines, text()->revision()});
+        else
+            putOver(command, m_store, from, to, lines);
         return;
     }
     if (name == "J") {
@@ -675,7 +693,7 @@ void Vim::operate(const Command &command, Target target) {
     } else if (operation == ">" || operation == "<" || operation == "gc") {
         QTextCursor cursor(text());
         cursor.beginEditBlock();
-        for (int times = selected ? qMax(1, command.count) : 1; times > 0; --times) {
+        for (int times = selected ? qBound(1, command.count, 99) : 1; times > 0; --times) {
             const int start = text()->findBlockByNumber(first).position(), stop = endOf(text()->findBlockByNumber(last).position());
             if (operation == "gc")
                 m_editing->toggleComment(start, stop);
@@ -754,6 +772,20 @@ bool Vim::travel(const Command &command, Target *target) {
         target->to = whole(to);
         target->kind = kind;
         return true;
+    };
+    // As many matches on. They come around again, which a large count needn't
+    // go through more than once.
+    const auto toMatch = [&](bool backward) {
+        int first = -1;
+        for (int i = 0, left = times; left > 0 && to >= 0; ++i) {
+            to = match(backward ? to : to + 1, backward);
+            --left;
+            if (i == 0)
+                first = to;
+            else if (to == first)
+                left %= i;
+        }
+        return to >= 0 && moves(Target::Before);
     };
 
     if (name == "h") {
@@ -928,21 +960,17 @@ bool Vim::travel(const Command &command, Target *target) {
         m_searchBackward = name == "#";
         emit searched(m_search);
         to = start;
-        for (int i = 0; i < times && to >= 0; ++i)
-            to = match(m_searchBackward ? to : to + 1, m_searchBackward);
-        return to >= 0 && moves(Target::Before);
+        return toMatch(m_searchBackward);
     }
     if (name == "n" || name == "N") {
         if (m_search.isEmpty()) {
             m_searchFrom = from;
+            m_seeksBackward = false;
             if (!operating)
                 emit findRequested();
             return false;
         }
-        const bool backward = m_searchBackward != (name == "N");
-        for (int i = 0; i < times && to >= 0; ++i)
-            to = match(backward ? to : to + 1, backward);
-        return to >= 0 && moves(Target::Before);
+        return toMatch(m_searchBackward != (name == "N"));
     }
     return false;
 }
@@ -1063,6 +1091,8 @@ int Vim::paragraph(int position, bool forward, int count, bool *last) const {
                 break;
             }
             line = forward ? line.next() : line.previous();
+            if (!line.isValid())
+                return -1;
         }
     }
     *last = forward && line == lastLine() && line.length() > 1;
@@ -1276,9 +1306,9 @@ void Vim::change(int from, int to, const std::function<QString(const QString &)>
 }
 
 // As often as was asked for, within what Plain could still open.
-int Vim::timesOf(const Command &command) const {
-    const qint64 most = 4 * Document::LargeFileBytes / qMax(qsizetype(1), m_store.text.size());
-    return int(qBound(qint64(1), qint64(command.count), qMax(qint64(1), most)));
+int Vim::within(int times, qsizetype size) {
+    const qint64 most = 4 * Document::LargeFileBytes / qMax(qsizetype(1), size);
+    return int(qBound(qint64(1), qint64(times), qMax(qint64(1), most)));
 }
 
 // Returns the line that's there then.
@@ -1292,59 +1322,81 @@ int Vim::removeLines(int first, int last) {
     return qMin(first, lastLine().blockNumber());
 }
 
-void Vim::put(const Command &command, bool after) {
-    const int times = timesOf(command);
-    // What was copied elsewhere, asked for or for want of anything else.
-    if (command.store == '+' || command.store == '*' || m_store.text.isEmpty()) {
-        if (m_store.text.isEmpty() && m_store.lines && command.store.isNull()) {
-            // An empty line is something too.
-        } else {
-            ask(after && at(m_cursor) != '\n' ? next(m_cursor) : m_cursor);
-            return;
-        }
-    }
-    if (m_store.lines) {
+// Asked to, or for want of anything kept here, it's what was copied elsewhere.
+bool Vim::asks(const Command &command) const {
+    return command.store == '+' || command.store == '*' || (m_store.text.isEmpty() && !m_store.lines);
+}
+
+QTextCursor Vim::cursorAt(int anchor, int position) const {
+    QTextCursor cursor(text());
+    cursor.setPosition(anchor);
+    cursor.setPosition(position, QTextCursor::KeepAnchor);
+    return cursor;
+}
+
+void Vim::put(const Command &command, Store what) {
+    const bool after = command.name == "p";
+    const int times = within(command.count, what.text.size());
+    if (what.lines) {
         QString lines;
         for (int i = 0; i < times; ++i)
-            lines += (i > 0 ? "\n" : "") + m_store.text;
+            lines += (i > 0 ? "\n" : "") + what.text;
         const int start = after ? endOf(m_cursor) : startOf(m_cursor);
         write(start, start, after ? "\n" + lines : lines + "\n");
         go(firstText(after ? start + 1 : start));
         return;
     }
     const int start = after && at(m_cursor) != '\n' ? next(m_cursor) : m_cursor;
-    const int stop = write(start, start, m_store.text.repeated(times));
+    const int stop = write(start, start, what.text.repeated(times));
     // On its last character, but for more than a line at its first.
-    go(m_store.text.contains('\n') ? start : qMax(start, previous(stop)));
-}
-
-// For what's on the clipboard, which the view pastes: it says where its cursor
-// is after that.
-void Vim::ask(int position) {
-    m_busy = false;
-    emit pasteRequested(position);
-    m_busy = true;
+    go(what.text.contains('\n') ? start : qMax(start, previous(stop)));
 }
 
 // Over a selection, which is what p puts next time.
-void Vim::putOver(const Command &command, int from, int to, bool lines) {
-    const Store put = m_store;
-    if (command.store == '+' || command.store == '*' || put.text.isEmpty()) {
-        change(from, to, [](const QString &) { return QString(); });
-        go(from);
-        ask(from);
-        return;
-    }
+void Vim::putOver(const Command &command, Store what, int from, int to, bool lines) {
     QString text;
-    for (int i = 0; i < timesOf(command); ++i)
-        text += (i > 0 && put.lines ? "\n" : "") + put.text;
+    for (int i = 0; i < within(command.count, what.text.size()); ++i)
+        text += (i > 0 && what.lines ? "\n" : "") + what.text;
+    if (what.lines && !lines)
+        text = '\n' + text + '\n';
     if (command.name == "p")
         keep({}, between(from, to), lines, false);
-    if (put.lines && !lines)
-        text = '\n' + text + '\n';
-    change(from, to, [&](const QString &) { return text; });
-    const int start = from + (put.lines && !lines ? 1 : 0);
-    go(put.lines || lines ? firstText(start) : text.contains('\n') ? start : qMax(start, start + int(text.size()) - 1));
+    const int stop = write(from, to, text), start = from + (what.lines && !lines ? 1 : 0);
+    go(what.lines || lines ? firstText(start) : text.contains('\n') ? start : qMax(start, previous(stop)));
+}
+
+void Vim::paste(const Request &request, QString text) {
+    // What ends like a line is one, as Vim takes it.
+    text.replace("\r\n", "\n").replace('\r', '\n');
+    const bool lines = text.endsWith('\n');
+    if (!m_on || text.isEmpty() || request.place.isNull() || !m_document->editable())
+        return;
+    const Store what{lines ? text.chopped(1) : text, lines};
+    const bool was = std::exchange(m_busy, true), selecting = m_mode == Mode::Visual || m_mode == Mode::Lines;
+    const int from = request.place.selectionStart(), there = settled(from), steps = this->text()->availableUndoSteps();
+    // Much can have been done since. It goes there all the same, though over
+    // what was selected only if the text is as it was then, and the cursor stays
+    // where it went.
+    const bool stayed = m_mode == Mode::Normal && m_cursor == there;
+    const QTextCursor now = cursorAt(selecting ? m_anchor : m_cursor, m_cursor);
+    Command command = request.command;
+    m_cursor = there;
+    if (request.over && request.revision == this->text()->revision()) {
+        putOver(command, what, from, request.place.selectionEnd(), request.lines);
+    } else {
+        if (request.over)
+            command.name = "P";
+        put(command, what);
+    }
+    if (!stayed) {
+        m_anchor = now.anchor();
+        go(now.position());
+        if (selecting)
+            show();
+    }
+    if (!was)
+        group(steps, from);
+    m_busy = was;
 }
 
 void Vim::join(int from, int lines) {
@@ -1416,8 +1468,13 @@ void Vim::insert(int position, int count) {
 
 // What a period types again: what's been typed in one place.
 void Vim::typedInto(int from, int removed, int added) {
+    const bool before = from + removed <= m_session.from;
     if (from >= m_session.from && from + removed <= m_session.to) {
         m_session.to += added - removed;
+    } else if (m_busy && (before || from >= m_session.to)) {
+        // A p whose text only comes now, which isn't typed.
+        m_session.from += before ? added - removed : 0;
+        m_session.to += before ? added - removed : 0;
     } else if (added == 0 && from + removed >= m_session.from && from + removed <= m_session.to) {
         // Backspace, past where it began.
         m_session.from = from;
@@ -1439,12 +1496,16 @@ void Vim::leaveInsert() {
     if (!m_repeating)
         m_last.text = typed;
     int position = m_cursor;
-    if (typed.isEmpty() && m_session.indented)
-        // Nothing to indent.
-        m_session.from = m_session.to = position = write(startOf(position), position, {});
+    const int line = startOf(m_session.from), stop = m_session.from;
+    if (typed.isEmpty() && m_session.indented && stop == endOf(line)) {
+        // Nothing to indent, wherever the cursor has gone meanwhile.
+        write(line, stop, {});
+        position = position >= stop ? position - (stop - line) : qMin(position, line);
+        m_session.from = m_session.to = line;
+    }
     if (m_session.count > 1 && (m_session.opened || !typed.isEmpty())) {
-        const QString before = m_session.opened ? "\n" + between(startOf(m_session.from), m_session.from) : QString();
-        position = write(m_session.to, m_session.to, (before + typed).repeated(m_session.count - 1));
+        const QString once = (m_session.opened ? "\n" + between(startOf(m_session.from), m_session.from) : QString()) + typed;
+        position = write(m_session.to, m_session.to, once.repeated(within(m_session.count - 1, once.size())));
     }
     group(m_session.steps, m_session.cursor);
     go(position > startOf(position) ? previous(position) : position);
@@ -1494,16 +1555,22 @@ void Vim::show() {
 void Vim::search(const QString &text, bool caseSensitive, bool go) {
     if (!m_on || !this->text())
         return;
+    if (go)
+        m_searchBackward = m_seeksBackward;
+    else if (text != m_search)
+        m_searchBackward = false;
     if (text != m_search || go)
         m_searchWord = false;
-    m_search = text;
+    // Nothing asks for what was looked for before.
+    if (!go || !text.isEmpty())
+        m_search = text;
     m_searchCase = caseSensitive;
-    if (!go || text.isEmpty())
+    if (!go || m_search.isEmpty())
         return;
     const int found = match(m_searchBackward ? m_searchFrom : m_searchFrom + 1, m_searchBackward);
     if (found >= 0) {
-        m_cursor = found;
-        m_column = columnOf(found);
+        m_cursor = whole(found);
+        m_column = columnOf(m_cursor);
     }
     show();
 }

@@ -1664,6 +1664,9 @@ private slots:
         plain.send({"g", "g", "/", "thr", Escape});
         QCOMPARE(plain.terminal.cursor, plain.terminal.find("one wo"));
 
+        plain.send({"g", "g", "?", "nope", Escape, "n"});
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("three"));
+
         // Commands.
         plain.send({":", "2", Enter, "x", ":", "w", Enter});
         QCOMPARE(read(plain.path), "one wo\nhree\n");
@@ -1683,6 +1686,39 @@ private slots:
         QVERIFY(again.terminal.shows("NORMAL"));
         again.click("NORMAL");
         QVERIFY(!again.terminal.shows("NORMAL"));
+    }
+
+    // What the terminal has comes a while after it's asked for.
+    void vimPutsWhatTheTerminalHas()
+    {
+        const auto has = [](const char *text) { return "\x1b]52;c;" + QByteArray(text).toBase64() + "\x1b\\\x1b[?62c"; };
+        Plain plain("a.txt", "ab\ncd\n");
+        plain.start().send({"\x1b[?62c", alt('v'), "p"});
+        QCOMPARE(plain.text(), "ab\ncd\n");
+        plain.send(has("xy"));
+        QCOMPARE(plain.text(), "axyb\ncd\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("axyb") + QPoint(2, 0));
+        plain.send({"\"+p", has("line\n")});
+        QCOMPARE(plain.text(), "axyb\nline\ncd\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("line"));
+        // Over a selection, which stays until there's something to put.
+        plain.send({"v", "e", "\"+p"});
+        QCOMPARE(plain.text(), "axyb\nline\ncd\n");
+        plain.send(has("new"));
+        QCOMPARE(plain.text(), "axyb\nnew\ncd\n");
+        // Gone elsewhere or typing by then, that's not disturbed.
+        plain.send({"\"+p", "j", has("1")});
+        QCOMPARE(plain.text(), "axyb\nnew1\ncd\n");
+        QCOMPARE(plain.terminal.cursor.y(), plain.terminal.find("cd").y());
+        plain.send({"k", "0", "\"+P", "A", "2", has("3"), "4", Escape});
+        QCOMPARE(plain.text(), "axyb\n3new124\ncd\n");
+        plain.send({"j", "0", "\"+P", "v", has("56")});
+        plain.send("d");
+        QCOMPARE(plain.text(), "axyb\n3new124\n56d\n");
+        // With nothing yanked and a terminal that won't say, nothing goes.
+        Plain other("b.txt", "one two\n");
+        other.start().send({"\x1b[?62c", alt('v'), "v", "e", "p", "\x1b[?62c"});
+        QCOMPARE(other.text(), "one two\n");
     }
 
     // Most terminals send Escape and a letter the way they send Alt and it.

@@ -422,6 +422,18 @@ yyjVp
 one\nt|wo\nthree
 one\ntwo\n|two
 
+yyjviwp
+  |one two\n  three four\nfive
+  one two\n  \n  |one two\n four\nfive
+
+yyjviwP
+  |one two\n  three four\nfive
+  one two\n  \n  |one two\n four\nfive
+
+yiwjVp
+  |one two\n  three four\nfive
+  one two\n|one\nfive
+
 vU
 one |two
 one |Two

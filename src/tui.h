@@ -98,6 +98,7 @@ private:
         QTextCursor at;
         int revision;      // of the text it was asked for in
         bool late = false; // nothing came for it, though it still may
+        std::optional<Vim::Request> put; // what Vim asked it for
     };
     struct Banner {
         QString message;
@@ -179,6 +180,7 @@ private:
     void toClipboard(const QString &text);
     void copy(QTextCursor &cursor, bool cut);
     void paste();
+    void askFor(const Paste &paste);
     void insert(QTextCursor at, QString text);
     void insert(const Paste &paste, const QString &text);
     // The text with the keys, or nothing.

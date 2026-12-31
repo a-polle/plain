@@ -73,11 +73,12 @@ Rectangle {
         recountLater.stop()
         visible = false
         if (vim.on) {
-            vim.search(findField.text, caseSensitive, false)
-            if (once)
+            if (once) {
                 editor.place()
-            else
+            } else {
+                vim.search(findField.text, caseSensitive, false)
                 editor.area.cursorPosition = editor.area.selectionStart
+            }
         }
         editor.focusText()
     }
