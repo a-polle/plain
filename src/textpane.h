@@ -47,6 +47,7 @@ public:
     // line, and a drag selects by what it started with.
     void press(const TerminalEvent &event);
     void drag(const TerminalEvent &event);
+    int positionOf(const TerminalEvent &event) const;
     void scroll(const QPoint &steps);
 
     // Scrolls as little as shows the cursor, and a row past it.

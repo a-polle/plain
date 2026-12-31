@@ -368,8 +368,12 @@ static void selectLine(QTextCursor &cursor) {
         cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
 }
 
+int TextPane::positionOf(const TerminalEvent &event) const {
+    return event.position >= 0 ? event.position : positionAt(underPointer(event.at));
+}
+
 void TextPane::press(const TerminalEvent &event) {
-    const int position = positionAt(underPointer(event.at));
+    const int position = positionOf(event);
     m_unit = event.number == 2 ? Unit::Word : event.number == 3 ? Unit::Line : Unit::Character;
     if (event.modifiers & Qt::ShiftModifier) {
         moveTo(position, true);
@@ -415,7 +419,7 @@ void TextPane::drag(const TerminalEvent &event) {
         return;
     }
     m_pointer = event.at;
-    extendTo(positionAt(underPointer(m_pointer)));
+    extendTo(positionOf(event));
     // Past an edge it keeps going. The top row counts as past it when there's
     // nothing above to drag over.
     const int top = m_area.top();

@@ -186,8 +186,10 @@ private:
     // The text with the keys, or nothing.
     QTextCursor *typing();
 
-    void take(QList<TerminalEvent> events);
+    void take(const QList<TerminalEvent> &events);
     bool waits() const;
+    void next(const TerminalEvent &event);
+    void goOn();
     void handle(const TerminalEvent &event);
     void key(const TerminalEvent &key);
     bool shortcut(const TerminalEvent &key);
@@ -283,8 +285,8 @@ private:
     QString m_copied;
     QList<Paste> m_pastes;
     bool m_pasteAnswered = false;
-    // With Vim's keys, what was pressed meanwhile.
-    QList<TerminalEvent> m_later;
+    // With Vim's keys, what was pressed meanwhile, and the text it was on.
+    QList<QPair<TerminalEvent, QTextCursor>> m_later;
 
     TerminalInput m_input;
     QTimer m_patience;

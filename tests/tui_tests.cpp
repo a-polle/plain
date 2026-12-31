@@ -53,6 +53,8 @@ const QByteArray CtrlShiftS("\x1b[115;6u"), CtrlShiftN("\x1b[110;6u"), AltEnter(
 
 QByteArray ctrl(char letter) { return QByteArray(1, char(letter & 0x1F)); }
 QByteArray alt(char letter) { return QByteArray("\x1b") + letter; }
+// A terminal's answer: what's on its clipboard, and that this was all.
+QByteArray has(const QByteArray &text) { return "\x1b]52;c;" + text.toBase64() + "\x1b\\\x1b[?62c"; }
 QByteArray shift(const QByteArray &arrow) { return "\x1b[1;2" + arrow.last(1); }
 
 // A terminal, as far as Plain uses one: it shows what it's sent, and hands
@@ -1691,7 +1693,6 @@ private slots:
     // What the terminal has comes a while after it's asked for.
     void vimPutsWhatTheTerminalHas()
     {
-        const auto has = [](const char *text) { return "\x1b]52;c;" + QByteArray(text).toBase64() + "\x1b\\\x1b[?62c"; };
         Plain plain("a.txt", "ab\ncd\n");
         plain.start().send({"\x1b[?62c", alt('v'), "p"});
         QCOMPARE(plain.text(), "ab\ncd\n");
@@ -1724,6 +1725,37 @@ private slots:
         // However many come at a time, it's on a character after each.
         plain.send("0D" + ctrl('v') + has("12") + ctrl('v') + has("3"));
         QCOMPARE(plain.text(), "axyb\nnew312564\n132\n");
+    }
+
+    // A click waits too, and is for the text it was on. That can be further
+    // down by then, or out of view.
+    void vimsClicksWaitWithTheirText()
+    {
+        Plain plain("a.txt", "ab\ncd\nef\n");
+        plain.start().send({"\x1b[?62c", alt('v'), "\"+p"});
+        plain.click(plain.terminal.find("cd") + QPoint(1, 0));
+        plain.send(has("xy\n"));
+        QCOMPARE(plain.text(), "ab\nxy\ncd\nef\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("cd") + QPoint(1, 0));
+        // Past the end of a line it's still on that one.
+        plain.send("gg\"+p");
+        plain.click(plain.terminal.find("ab") + QPoint(9, 0));
+        plain.send(has("12\n"));
+        QCOMPARE(plain.text(), "ab\n12\nxy\ncd\nef\n");
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("ab") + QPoint(1, 0));
+        // What's dragged over is what's selected.
+        plain.send("\"+P");
+        plain.press(plain.terminal.find("xy") + QPoint(1, 0));
+        plain.drag(plain.terminal.find("cd") + QPoint(1, 0));
+        plain.release(plain.terminal.find("cd") + QPoint(1, 0));
+        plain.send({has("34\n"), "d"});
+        QCOMPARE(plain.text(), "34\nab\n12\nxd\nef\n");
+        plain.send("gg\"+P");
+        plain.click(plain.terminal.find("ef"));
+        plain.send(has(QByteArray("z\n").repeated(50)));
+        QVERIFY(plain.terminal.find("ef").y() > 0);
+        QCOMPARE(plain.terminal.cursor, plain.terminal.find("ef"));
+        QVERIFY(plain.terminal.shows("NORMAL"));
     }
 
     // Nothing's held up by a terminal that won't say.

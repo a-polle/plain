@@ -35,6 +35,7 @@ struct TerminalEvent {
     QPoint at;
     Qt::MouseButton button = Qt::NoButton;
     QPoint steps;
+    int position = -1;  // the text the mouse was on, if Tui had it wait: that can have moved
     int number = 0;
     QRgb color = 0;
 

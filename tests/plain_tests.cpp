@@ -3068,6 +3068,25 @@ private slots:
         }
     }
 
+    // With the comments of the file's language, and as Neovim does each. A
+    // count on a selection is only for > and <.
+    void vimComments()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("a.conf"), one = "|# one\\ntwo\\nthree\\n", both = "|# one\\n# two\\nthree\\n", none = "|one\\ntwo\\nthree\\n";
+        write(path, "one\ntwo\nthree\n");
+        const QList<QPair<QString, QString>> all{
+            {"gcc", one}, {"Vgc", one}, {"V2gc", one}, {"V100gc", one}, {"2gcc", both}, {"gcj", both}, {"Vjgc", both}, {"gccgcc", none},
+            {"gcc.", none}, {"gccu", none}, {"gccj.", "# one\\n|# two\\nthree\\n"}, {"jgcip", "|# one\\n# two\\n# three\\n"}};
+        for (const auto &[keys, after] : all) {
+            VimText plain("");
+            QVERIFY(plain.doc.open(path));
+            plain.cursor.setPosition(0);
+            plain.type(keys);
+            QVERIFY2(plain.shown() == after, qPrintable(keys + ": " + plain.shown()));
+        }
+    }
+
     void vimReadsButDoesntWriteAFileThatCantBe()
     {
         QTemporaryDir dir;

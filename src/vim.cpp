@@ -689,7 +689,7 @@ void Vim::operate(const Command &command, Target target) {
     } else if (operation == ">" || operation == "<" || operation == "gc") {
         QTextCursor cursor(text());
         cursor.beginEditBlock();
-        for (int times = selected ? qBound(1, command.count, 99) : 1; times > 0; --times) {
+        for (int times = selected && operation != "gc" ? qBound(1, command.count, 99) : 1; times > 0; --times) {
             const int start = text()->findBlockByNumber(first).position(), stop = endOf(text()->findBlockByNumber(last).position());
             if (operation == "gc")
                 m_editing->toggleComment(start, stop);

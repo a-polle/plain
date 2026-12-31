@@ -67,7 +67,7 @@ Tui::Tui(Theme *theme, Document *document, Editing *editing, FileTree *files, QO
             insert(m_pastes.takeFirst(), m_copied);
         for (Paste &paste : m_pastes)
             paste.late = true;
-        take(std::exchange(m_later, {}));
+        goOn();
         refresh();
     });
 
@@ -1028,33 +1028,46 @@ bool Tui::waits() const {
     return m_vim.on() && m_waiting.isActive() && std::any_of(m_pastes.begin(), m_pastes.end(), [](const Paste &paste) { return !paste.late; });
 }
 
-void Tui::take(QList<TerminalEvent> events) {
-    const bool any = !events.isEmpty();
-    bool drawn = !m_painter.isActive();
-    while (!events.isEmpty()) {
-        const TerminalEvent event = events.takeFirst();
-        if ((event.kind == TerminalEvent::Key || event.kind == TerminalEvent::Paste || event.isMouse()) && waits()) {
-            m_later << event;
+void Tui::take(const QList<TerminalEvent> &events) {
+    for (const TerminalEvent &event : events) {
+        if (waits() && (event.kind == TerminalEvent::Key || event.kind == TerminalEvent::Paste || event.isMouse())) {
+            QTextCursor under;
+            if (event.isMouse()) {
+                under = QTextCursor(&m_textDocument);
+                under.setPosition(m_text.positionOf(event));
+                // Past the end of a line is still its end with one put below.
+                under.setKeepPositionOnInsert(under.atBlockEnd());
+            }
+            m_later.append({event, under});
             continue;
         }
-        // Several can come at once, and what's drawn wait for the last. The
-        // mouse still has to find things where those before it put them.
-        if (event.isMouse() && !drawn)
-            m_spots = draw().spots;
-        handle(event);
-        arrange();
-        // Before the next one, which can come before anything's drawn.
-        follow();
-        drawn = false;
-        if (!m_later.isEmpty() && !waits())
-            events = std::exchange(m_later, {}) + events;
+        next(event);
+        goOn();
     }
     if (const int patience = m_input.patience())
         m_patience.start(patience);
     else
         m_patience.stop();
-    if (any)
-        refresh();
+}
+
+void Tui::next(const TerminalEvent &event) {
+    // Several can come at once, and what's drawn wait for the last. The mouse
+    // still has to find things where those before it put them.
+    if (event.isMouse() && m_painter.isActive())
+        m_spots = draw().spots;
+    handle(event);
+    refresh();
+    // Before the next one, which can come before anything's drawn.
+    follow();
+}
+
+void Tui::goOn() {
+    while (!m_later.isEmpty() && !waits()) {
+        auto [event, under] = m_later.takeFirst();
+        if (!under.isNull())
+            event.position = under.position();
+        next(event);
+    }
 }
 
 void Tui::handle(const TerminalEvent &event) {
